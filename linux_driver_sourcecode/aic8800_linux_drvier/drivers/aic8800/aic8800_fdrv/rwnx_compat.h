@@ -425,4 +425,55 @@ enum {
 typedef __s64 time64_t;
 #endif
 
+/* ================================================================
+ * Kernel 7.0+ compatibility
+ * ================================================================ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+/* Timer API renamed in kernel 7.0 */
+#define del_timer(t) timer_delete(t)
+#define del_timer_sync(t) timer_delete_sync(t)
+#ifndef from_timer
+#define from_timer(var, callback_timer, timer_fieldname) \
+    container_of(callback_timer, typeof(*var), timer_fieldname)
+#endif
+#define in_irq() in_hardirq()
+
+/* cfg80211_ch_switch_notify lost wiphy/wdev args, gained link_id */
+#define cfg80211_ch_switch_notify_compat(dev, chandef, link_id) \
+    cfg80211_ch_switch_notify(dev, chandef, link_id)
+
+/* cfg80211_ch_switch_started_notify lost wiphy, gained link_id */
+#define cfg80211_ch_switch_started_notify_compat(dev, chandef, link_id, count, quiet) \
+    cfg80211_ch_switch_started_notify(dev, chandef, link_id, count, quiet)
+
+/* ieee80211_amsdu_to_8023s gained mesh_control parameter */
+#define ieee80211_amsdu_to_8023s_compat(skb, list, addr, iftype, extra_headroom, check_da, check_sa) \
+    ieee80211_amsdu_to_8023s(skb, list, addr, iftype, extra_headroom, check_da, check_sa, 0)
+
+/* cfg80211_rx_spurious_frame gained link_id */
+#define cfg80211_rx_spurious_frame_compat(dev, addr, gfp) \
+    cfg80211_rx_spurious_frame(dev, addr, -1, gfp)
+
+/* cfg80211_rx_unexpected_4addr_frame gained link_id */
+#define cfg80211_rx_unexpected_4addr_frame_compat(dev, addr, gfp) \
+    cfg80211_rx_unexpected_4addr_frame(dev, addr, -1, gfp)
+
+#else
+#define cfg80211_ch_switch_notify_compat(dev, chandef, link_id) \
+    cfg80211_ch_switch_notify(dev, chandef, link_id)
+#define cfg80211_ch_switch_started_notify_compat(dev, chandef, link_id, count, quiet) \
+    cfg80211_ch_switch_started_notify(dev, chandef, count)
+#define ieee80211_amsdu_to_8023s_compat(skb, list, addr, iftype, extra_headroom, check_da, check_sa) \
+    ieee80211_amsdu_to_8023s(skb, list, addr, iftype, extra_headroom, check_da, check_sa)
+#define cfg80211_rx_spurious_frame_compat(dev, addr, gfp) \
+    cfg80211_rx_spurious_frame(dev, addr, gfp)
+#define cfg80211_rx_unexpected_4addr_frame_compat(dev, addr, gfp) \
+    cfg80211_rx_unexpected_4addr_frame(dev, addr, gfp)
+#endif
+
+/* REGULATORY_IGNORE_STALE_KICKOFF was removed in kernel 7.0+ */
+#ifndef REGULATORY_IGNORE_STALE_KICKOFF
+#define REGULATORY_IGNORE_STALE_KICKOFF 0
+#endif
+
 #endif /* _RWNX_COMPAT_H_ */

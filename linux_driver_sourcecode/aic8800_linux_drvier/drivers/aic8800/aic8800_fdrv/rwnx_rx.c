@@ -465,7 +465,11 @@ static bool rwnx_rx_data_skb(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
     if (amsdu) {
         int count;
         ieee80211_amsdu_to_8023s(skb, &list, rwnx_vif->ndev->dev_addr,
-                                 RWNX_VIF_TYPE(rwnx_vif), 0, NULL, NULL);
+                                 RWNX_VIF_TYPE(rwnx_vif), 0, NULL, NULL
+#if LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION5
+                                 , 0
+#endif
+                                 );
 
         count = skb_queue_len(&list);
         if (count > ARRAY_SIZE(rwnx_hw->stats.amsdus_rx))
@@ -2068,7 +2072,11 @@ check_len_update:
         hdr = (struct ieee80211_hdr *)(skb->data + msdu_offset);
         rwnx_vif = rwnx_rx_get_vif(rwnx_hw, hw_rxhdr->flags_vif_idx);
         if (rwnx_vif) {
-            cfg80211_rx_spurious_frame(rwnx_vif->ndev, hdr->addr2, GFP_ATOMIC);
+            cfg80211_rx_spurious_frame(rwnx_vif->ndev, hdr->addr2
+#if LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION5
+                                       , -1
+#endif
+                                       , GFP_ATOMIC);
         }
         goto end;
     }
@@ -2164,7 +2172,11 @@ check_len_update:
 
                 if (hw_rxhdr->flags_is_4addr && !rwnx_vif->use_4addr) {
                     cfg80211_rx_unexpected_4addr_frame(rwnx_vif->ndev,
-                                                       sta->mac_addr, GFP_ATOMIC);
+                                                       sta->mac_addr
+#if LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION5
+                                                       , -1
+#endif
+                                                       , GFP_ATOMIC);
                 }
             }
 
