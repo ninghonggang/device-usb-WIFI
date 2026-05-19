@@ -1,0 +1,180 @@
+# AIC8800 USB Wi-Fi 适配器安装指南
+
+> **适用设备**: TP-Link TL-XDN7000 免驱版 V1.1 (AICSemi AIC8800D80)  
+> **适用系统**: Fedora 43 / Linux 7.0.4+ (x86_64)  
+> **最后更新**: 2026-05-19
+
+---
+
+## 快速开始
+
+如果你已经拿到了这个项目仓库（包含源码和补丁），按以下步骤操作：
+
+```bash
+# 1. 确保内核开发包已安装
+sudo dnf install kernel-devel-$(uname -r)
+
+# 2. 编译两个驱动模块
+cd linux_driver_sourcecode/aic8800_linux_drvier/drivers/aic8800/aic_load_fw
+make clean && make
+
+cd ../aic8800_fdrv
+make clean && make
+
+# 3. 安装固件、udev 规则、驱动模块到系统
+sudo cp -r ../../../fw/aic8800D80 /lib/firmware/
+sudo cp ../../../tools/aic.rules /etc/udev/rules.d/
+sudo make -C ../aic_load_fw install
+sudo make -C ../aic8800_fdrv install
+sudo depmod -a
+
+# 4. ⚠️ 关键：删除会破坏自动 eject 的 quirk 文件（如果存在）
+sudo rm -f /etc/modprobe.d/aic8800-quirks.conf
+
+# 5. 确保启动时自动加载驱动
+cat << 'EOF' | sudo tee /etc/modules-load.d/aic8800.conf
+# AIC8800 Wi-Fi driver auto-load
+cfg80211
+aic_load_fw
+aic8800_fdrv
+EOF
+
+# 6. 立即加载驱动（或重启后自动生效）
+sudo modprobe aic_load_fw
+sudo modprobe aic8800_fdrv
+
+# 7. 插入 USB 适配器，等待 ~3 秒
+# 系统会自动：MSC 模式 → eject → Bootloader 模式 → 固件上传 → Wi-Fi 模式
+```
+
+---
+
+## 验证是否成功
+
+```bash
+# 查看接口
+ip link show | grep wlan
+
+# 查看连接状态
+iw dev wlan0 info
+iw dev wlan0 link
+
+# 扫描 Wi-Fi
+sudo iw dev wlan0 scan | grep SSID
+```
+
+成功标志：
+- `lsusb` 显示 `2357:014e TP-Link AIC 8800D80`
+- `ip link` 出现 `wlan0`
+- `iw dev wlan0 info` 显示 `type managed`
+
+---
+
+## 已知陷阱（必读）
+
+### 陷阱 1：aic8800-quirks.conf 会彻底破坏自动模式切换
+
+某些教程或旧版本驱动会创建这个文件：
+```bash
+# /etc/modprobe.d/aic8800-quirks.conf
+options usb-storage quirks=a69c:5721:i
+```
+
+**效果**：`usb-storage` 完全忽略设备 → 不生成块设备节点 → udev 规则无法触发 `eject` → 设备永远卡在 MSC 模式 (`a69c:5721`) → Wi-Fi 永远无法生效。
+
+**解决**：
+```bash
+sudo rm -f /etc/modprobe.d/aic8800-quirks.conf
+sudo modprobe -r usb_storage && sudo modprobe usb_storage
+```
+
+### 陷阱 2：驱动加载顺序不能颠倒
+
+必须先加载 `aic_load_fw`，再加载 `aic8800_fdrv`。`aic8800_fdrv` 依赖 `aic_load_fw` 导出的符号，颠倒顺序会导致 `modprobe` 失败。
+
+`modules-load.d` 文件中已经按正确顺序排列，不要调换。
+
+### 陷阱 3：内核升级后需要重新编译
+
+这是 out-of-tree 驱动，**不会随内核自动更新**。每次 `dnf upgrade` 升级内核后，必须重新编译：
+
+```bash
+cd linux_driver_sourcecode/aic8800_linux_drvier/drivers/aic8800/aic_load_fw
+make clean && make && sudo make install
+
+cd ../aic8800_fdrv
+make clean && make && sudo make install
+
+sudo depmod -a
+```
+
+---
+
+## 系统配置持久性检查清单
+
+重启前确认以下文件都存在且内容正确：
+
+| 文件 | 预期内容 |
+|------|----------|
+| `/lib/modules/$(uname -r)/kernel/drivers/net/wireless/aic8800/aic_load_fw.ko` | 驱动模块 |
+| `/lib/modules/$(uname -r)/kernel/drivers/net/wireless/aic8800/aic8800_fdrv.ko` | 驱动模块 |
+| `/etc/modules-load.d/aic8800.conf` | `cfg80211` / `aic_load_fw` / `aic8800_fdrv` |
+| `/etc/udev/rules.d/aic.rules` | `KERNEL=="sd*", ATTRS{idVendor}=="a69c", ATTRS{idProduct}=="5721", SYMLINK+="aicudisk", RUN+="/usr/bin/eject /dev/%k"` |
+| `/lib/firmware/aic8800D80/fmacfw_8800d80_u02.bin` | 主固件 |
+| `/lib/firmware/aic8800D80/fw_patch_8800d80_u02.bin` | 补丁固件 |
+| `/lib/firmware/aic8800D80/aic_userconfig_8800d80.txt` | 用户配置 |
+| **不存在** `/etc/modprobe.d/aic8800-quirks.conf` | 如果存在，必须删除 |
+
+---
+
+## 故障排查
+
+### 插入后 `lsusb` 始终显示 `a69c:5721`，没有 `wlan0`
+
+```bash
+# 检查 1：quirks 文件是否存在
+ls /etc/modprobe.d/aic8800-quirks.conf
+
+# 检查 2：usb-storage 是否绑定了设备
+dmesg | grep -i "usb-storage.*1-3.*detected"
+
+# 检查 3：udev 规则是否触发
+dmesg | grep -i "eject"
+
+# 检查 4：驱动是否已加载
+lsmod | grep aic
+```
+
+### `modprobe aic8800_fdrv` 失败，报符号未定义
+
+说明 `aic_load_fw` 没有先加载，或者 `depmod` 数据库未更新：
+```bash
+sudo depmod -a
+sudo modprobe aic_load_fw
+sudo modprobe aic8800_fdrv
+```
+
+### 编译 `aic8800_fdrv` 时 `modpost` 报 undefined symbol
+
+确保先完整编译 `aic_load_fw`，且 `aic_load_fw/Module.symvers` 存在：
+```bash
+cd drivers/aic8800/aic_load_fw
+make clean && make
+
+cd ../aic8800_fdrv
+make clean && make
+```
+
+如果仍然失败，检查 `Makefile` 中是否有：
+```makefile
+KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
+```
+
+---
+
+## 项目仓库中的关键 Commit
+
+| Commit | 说明 |
+|--------|------|
+| `179659e` | 原始内核 7.0 兼容性补丁（cfg80211 API、timer API 等） |
+| `ad2bb56` | 修复 `aic8800_fdrv` Makefile 编译问题（`KBUILD_EXTRA_SYMBOLS` + shell test bug） |
