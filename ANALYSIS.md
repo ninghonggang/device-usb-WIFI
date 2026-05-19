@@ -1,0 +1,251 @@
+# AIC8800 USB Wi-Fi 适配器研究与修复报告
+
+> **研究日期**: 2026-05-19  
+> **目标设备**: TP-Link TL-XDN7000 免驱版 V1.1 (AICSemi AIC8800D80)  
+> **运行系统**: Fedora 43 / Linux 7.0.4-100.fc43.x86_64  
+
+---
+
+## 1. 设备信息
+
+| 项目 | 内容 |
+|------|------|
+| **产品型号** | TP-Link TL-XDN7000 免驱版 V1.1 |
+| **芯片方案** | AICSemi AIC8800D80 (Wi-Fi 6 / 802.11ax + BLE 5.x) |
+| **初始 VID/PID** | `a69c:5721` — MSC 大容量存储模式（免驱安装盘） |
+| **Wi-Fi 模式 VID/PID** | `2357:014e` — TP-Link AIC 8800D80 |
+| **驱动版本** | rwnx v6.4.3.0 (release 2023_1212) |
+| **固件版本** | `li Jan 22 2024 21:31:40 - g12ee6af` |
+| **内核支持声明** | 官方 3.10 ~ 6.14；实际经补丁后支持到 7.0.4 |
+| **生效网络接口** | `wlan0` (MAC: c6:3b:24:b3:70:ba) |
+
+---
+
+## 2. 项目源码架构
+
+```
+linux_driver_sourcecode/aic8800_linux_drvier/
+├── drivers/aic8800/
+│   ├── aic8800_fdrv/          # FullMAC Wi-Fi 驱动 (aic8800_fdrv.ko)
+│   │   ├── rwnx_main.c        # wiphy init, cfg80211 hooks, VIF mgmt
+│   │   ├── aicwf_usb.c/h      # USB bus 层 (TX/RX URBs, flow ctrl)
+│   │   ├── rwnx_platform.c    # 固件加载、userconfig 解析
+│   │   ├── ipc_host.c/h       # Host ↔ LMAC Firmware IPC
+│   │   ├── rwnx_tx.c/rx.c     # 数据路径
+│   │   └── ...
+│   └── aic_load_fw/           # 固件加载器 (aic_load_fw.ko)
+│       ├── aicwf_usb.c        # USB 固件上传
+│       ├── aicbluetooth.c     # BT 固件 + patch table
+│       └── ...
+├── fw/aic8800D80/             # 固件二进制文件
+│   ├── fmacfw_8800d80_u02.bin
+│   ├── fw_patch_8800d80_u02.bin
+│   ├── fw_patch_table_8800d80_u02.bin
+│   └── aic_userconfig_8800d80.txt
+└── tools/aic.rules             # udev 规则：检测到 a69c:5721 时自动 eject
+```
+
+**双模块设计**（必须按顺序加载）：
+1. `aic_load_fw.ko` — 负责通过 USB 把固件上传到芯片嵌入式 RAM
+2. `aic8800_fdrv.ko` — 注册 `cfg80211` / `wiphy`，提供标准 Linux 无线接口
+
+---
+
+## 3. 核心问题分析
+
+### 3.1 问题一：设备卡在 MSC 模式，无法切换 Wi-Fi 模式
+
+**现象**：插入后 `lsusb` 始终显示 `a69c:5721 aicsemi Aic MSC`，没有任何 Wi-Fi 接口出现。
+
+**根因定位**：
+
+系统存在 `/etc/modprobe.d/aic8800-quirks.conf`：
+```bash
+# Prevent usb-storage from binding to AIC8800 MSC download mode (0x5721)
+# so aic_load_fw can upload firmware
+options usb-storage quirks=a69c:5721:i
+```
+
+其中 `i` 表示 `US_FL_IGNORE_DEVICE`。这个配置导致 `usb-storage` 驱动在检测到 `a69c:5721` 时直接输出 `device ignored`，**不生成任何块设备节点**（没有 `/dev/sd*`、没有 `/dev/sr*`）。
+
+**故障链**：
+```
+aic8800-quirks.conf
+    → usb-storage 忽略 a69c:5721
+    → 不生成 /dev/sd* 节点
+    → udev 规则 aic.rules (KERNEL=="sd*") 永远无法匹配
+    → 自动 eject 命令无法执行
+    → 设备永远停留在 MSC 模式 (PID=0x5721)
+    → aic_load_fw / aic8800_fdrv 的 USB ID 表中没有 0x5721
+    → 驱动永远不会 probe
+    → Wi-Fi 无法生效
+```
+
+**关键纠正**：这个 quirks 文件基于一个错误假设。`aic_load_fw` 的 USB ID 表只包含 Wi-Fi 模式下的 PID（`0x8800`、`0x8801`、`0x8d80`、`0x8d81`），**并不支持 MSC 模式的 `0x5721`**。正确的流程必须是：
+1. `usb-storage` 先正常绑定 MSC 设备，生成块设备节点
+2. udev 规则触发 `eject /dev/%k`
+3. 设备 eject 后重新枚举为 Wi-Fi 模式
+4. `aic_load_fw` 才能匹配并上传固件
+
+**修复操作**：
+```bash
+sudo mv /etc/modprobe.d/aic8800-quirks.conf /etc/modprobe.d/aic8800-quirks.conf.bak
+sudo modprobe -r usb_storage
+sudo modprobe usb_storage
+```
+
+移除 quirk 后，设备立即被 `usb-storage` 识别，udev 规则触发 `eject`，设备成功从 `a69c:5721` 切换到 `2357:014e`。
+
+### 3.2 问题二：Linux 7.0 内核兼容性
+
+**现象**：dmesg 历史记录中有 `aicwf_usb_probe failed with errno 0`，驱动在平台初始化阶段失败。
+
+**根因**：官方驱动声明支持到内核 **6.14**，但当前系统是 **7.0.4**。内核 7.0 对 `cfg80211` 子系统做了多项 API 变更：
+
+| API 变更点 | 内核 7.0 新签名 | 影响文件 |
+|-----------|----------------|----------|
+| `cfg80211_ch_switch_notify()` | 移除 `wiphy/wdev`，增加 `link_id` | `rwnx_main.c` |
+| `wireless_dev->mtx` | 已移除，改用 `wiphy_lock/unlock` | `rwnx_main.c` |
+| `change_beacon` | 改用 `cfg80211_ap_update*` | `rwnx_main.c` |
+| `set_monitor_channel` | 增加 `net_device*` 参数 | `rwnx_main.c` |
+| `set_wiphy_params` | 增加 `radio_idx` 参数 | `rwnx_main.c` |
+| `set_tx_power` | 增加 `radio_idx` 参数 | `rwnx_main.c` |
+| `start_radar_detection` | 增加 `link_id` 参数 | `rwnx_main.c` |
+| `ieee80211_amsdu_to_8023s()` | 增加 `mesh_control` 参数 | `rwnx_rx.c` |
+| `cfg80211_rx_spurious_frame()` | 增加 `link_id` 参数 | `rwnx_rx.c` |
+| `cfg80211_cac_event()` | 增加 `link_id` 参数 | `rwnx_radar.c` |
+| Timer API | `del_timer` → `timer_delete` 等 | `rwnx_compat.h` |
+
+**修复状态**：项目 git commit `179659e` 已经完成了内核 7.0 的移植补丁，修改了 6 个文件，添加了兼容宏和条件编译。驱动成功编译为 `.ko` 并在 7.0.4 内核上稳定运行。
+
+---
+
+## 4. 当前状态验证
+
+### 4.1 驱动加载状态
+```
+aic8800_fdrv    798720  0
+aic_load_fw     126976  1 aic8800_fdrv
+cfg80211       1593344  5 ... aic8800_fdrv
+```
+
+### 4.2 网络接口
+```
+6: wlan0: <BROADCAST,MULTICAST,UP> mtu 1500 ...
+    altname wlx245a5f8a1a1c
+```
+
+### 4.3 Wi-Fi 扫描测试
+执行 `iw dev wlan0 scan` 成功扫描到周围 **20+ 个 Wi-Fi 热点**，包括：
+- iPhone、OPPO、华为、小米、荣耀等手机热点
+- CMCC、DIRECT 等路由/打印设备
+- 2.4G 和 5G 频段均有覆盖
+
+### 4.4 无线能力
+```
+Wiphy phy1
+  Supported interface modes:
+    * managed
+    * AP
+    * AP/VLAN
+    * monitor
+    * mesh point
+    * P2P-client / P2P-GO / P2P-device
+  Band 1 (2.4 GHz): 14 channels
+  Band 2 (5 GHz):   21 channels (36~165)
+  HT20/HT40, VHT, HE (Wi-Fi 6) supported
+  RX LDPC, STBC, Short GI enabled
+```
+
+### 4.5 固件加载日志
+```
+aic_load_firmware :firmware path = /lib/firmware/aic8800D80/fw_patch_table_8800d80_u02.bin
+aic_load_firmware :firmware path = /lib/firmware/aic8800D80/fmacfw_8800d80_u02.bin
+rwnx_load_firmware :firmware path = /lib/firmware/aic8800D80/aic_userconfig_8800d80.txt
+Firmware Version: li Jan 22 2024 21:31:40 - g12ee6af
+New interface create wlan0
+```
+
+---
+
+## 5. 让适配器生效的标准步骤
+
+```bash
+# 1. 进入驱动目录
+cd linux_driver_sourcecode/aic8800_linux_drvier
+
+# 2. 编译两个内核模块（确保 kernel-devel 已安装）
+cd drivers/aic8800/aic_load_fw && make clean && make
+cd ../aic8800_fdrv && make clean && make
+
+# 3. 安装固件和 udev 规则
+sudo ./install_setup.sh
+#   - 复制固件到 /lib/firmware/aic8800D80/
+#   - 复制 udev 规则到 /etc/udev/rules.d/
+
+# 4. ⚠️ 关键检查：确保没有 usb-storage quirk 阻止设备
+# 如果存在 /etc/modprobe.d/aic8800-quirks.conf 且包含 a69c:5721:i，必须删除！
+
+# 5. 按顺序加载驱动
+sudo insmod drivers/aic8800/aic_load_fw/aic_load_fw.ko
+sudo insmod drivers/aic8800/aic8800_fdrv/aic8800_fdrv.ko
+
+# 6. 插入 USB 适配器，系统会自动完成：
+#    - 识别 MSC 模式 (a69c:5721)
+#    - udev 规则触发 eject
+#    - 设备切换为 Wi-Fi 模式 (2357:014e)
+#    - aic_load_fw 上传固件到芯片 RAM
+#    - aic8800_fdrv 注册 wlan0 接口
+#    - 接口就绪，可以扫描和连接 Wi-Fi
+```
+
+---
+
+## 6. 关于 aic8800-quirks.conf 的说明
+
+该文件注释声称 *"Prevent usb-storage from binding... so aic_load_fw can upload firmware"*，但这是一个**错误假设**。`aic_load_fw` 的 `usb_device_id` 表如下：
+
+```c
+static struct usb_device_id aicwf_usb_id_table[] = {
+    {USB_DEVICE(0xA69C, 0x8800)},   // AIC8800
+    {USB_DEVICE(0xA69C, 0x8801)},   // AIC8801
+    {USB_DEVICE(0xA69C, 0x8D80)},   // AIC8800D80
+    {USB_DEVICE(0xA69C, 0x8D81)},   // AIC8800D81
+    {}
+};
+```
+
+**没有任何一项匹配 `0x5721`**。因此 `aic_load_fw` 根本无法在 MSC 模式下 probe 设备。
+
+正确的流程必须依赖 `usb-storage` → `udev eject` → 模式切换这个链条。该 quirks 文件破坏了整个链条的第一个环节。
+
+---
+
+## 7. 源码质量评估
+
+| 维度 | 评估 |
+|------|------|
+| **架构设计** | FullMAC 架构清晰，Host ↔ LMAC IPC 通过共享内存 descriptor ring 实现，设计合理 |
+| **内核兼容性** | 版本条件编译非常完善（3.x → 7.x），但每个大版本升级都需要人工补丁 |
+| **代码组织** | 部分文件过大（`rwnx_main.c` 9300+ 行），函数职责可进一步拆分 |
+| **USB 层** | 支持 Bulk IN/OUT + Message EP，有流控、电源管理和 per-STA TX 流控 |
+| **芯片兼容性** | 支持多种变体（8801/DC/DW/D80/D81），通过 `chipid` 和 `chip_id` 区分行为 |
+| **固件管理** | 双模块分离设计合理，支持 RAM patch、userconfig、DPD 校准等 |
+| **调试设施** | Debugfs、分级内核日志（`aicwf_dbg_level`）、vendor nl80211 command 齐全 |
+| **编译系统** | Makefile 支持 Ubuntu/Rockchip/Allwinner/Amlogic 多平台，默认 Ubuntu 配置可用 |
+
+**总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境（特别是移除 usb-storage quirk）后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
+
+---
+
+## 8. 关键文件清单
+
+| 文件 | 作用 |
+|------|------|
+| `/etc/udev/rules.d/aic.rules` | udev 规则：检测到 `a69c:5721` 时自动 eject |
+| `/lib/firmware/aic8800D80/` | 固件目录（由 `install_setup.sh` 安装） |
+| `/etc/modprobe.d/aic8800-quirks.conf` | **问题文件**：错误地让 usb-storage 忽略设备 |
+| `aic8800_fdrv/aicwf_usb.c` | FullMAC 驱动的 USB 总线层 |
+| `aic_load_fw/aicwf_usb.c` | 固件加载器的 USB 层 |
+| `aic8800_fdrv/rwnx_main.c` | cfg80211 / wiphy 核心 |
+| `aic8800_fdrv/rwnx_platform.c` | 固件加载、平台初始化 |
