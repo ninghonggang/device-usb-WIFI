@@ -139,6 +139,9 @@ CONFIG_RWNX_SW_PROFILING ?= n
 CONFIG_RWNX_DBG ?= y
 BR_NAME = br0
 
+# Reference symbols exported by aic_load_fw
+KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
+
 obj-$(CONFIG_AIC8800_WLAN_SUPPORT) := $(MODULE_NAME).o
 $(MODULE_NAME)-y := \
 	rwnx_msg_tx.o          \
@@ -258,7 +261,7 @@ ccflags-y += -DNX_TXQ_CNT=4
 endif
 
 # For old kernel (<=3.19)
-ifeq ($(shell test $(VERSION) -lt 4 -a "$(CONFIG_VENDOR_RWNX)" = y ; echo $$?),0)
+ifeq ($(shell [ $(VERSION) -lt 4 ] && [ "x$(CONFIG_VENDOR_RWNX)" = "xy" ] ; echo $$?),0)
 ccflags-y += -DCONFIG_VENDOR_RWNX_VHT_NO80
 endif
 

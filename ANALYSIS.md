@@ -234,6 +234,133 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | **调试设施** | Debugfs、分级内核日志（`aicwf_dbg_level`）、vendor nl80211 command 齐全 |
 | **编译系统** | Makefile 支持 Ubuntu/Rockchip/Allwinner/Amlogic 多平台，默认 Ubuntu 配置可用 |
 
+### 3.3 问题三：`aic8800_fdrv.ko` 重新编译失败
+
+**现象**：执行 `make clean && make` 时 `modpost` 报错：
+```
+ERROR: modpost: "get_testmode" [aic8800_fdrv.ko] undefined!
+ERROR: modpost: "aicwf_prealloc_txq_alloc" [aic8800_fdrv.ko] undefined!
+...
+```
+
+**根因**：`aic8800_fdrv` 依赖 `aic_load_fw` 导出的 7 个符号（`get_testmode`、`set_testmode`、`get_fw_path`、`get_adap_test`、`get_userconfig_txpwr_idx`、`get_userconfig_txpwr_ofst`、`aicwf_prealloc_txq_alloc`）。`aic_load_fw` 已通过 `EXPORT_SYMBOL()` 导出这些符号，但 `aic8800_fdrv` 的 Makefile **没有设置 `KBUILD_EXTRA_SYMBOLS`** 来引用 `aic_load_fw/Module.symvers`，导致 `modpost` 阶段找不到外部符号定义。
+
+此外，Makefile 第 261 行还有一个 bug：
+```makefile
+ifeq ($(shell test $(VERSION) -lt 4 -a "$(CONFIG_VENDOR_RWNX)" = y ; echo $$?),0)
+```
+`$(CONFIG_VENDOR_RWNX)` 可能为空，导致 `test` 收到非法参数，输出 `[: too many arguments`。
+
+**修复**：修改 `aic8800_fdrv/Makefile`：
+```makefile
+# 引用 aic_load_fw 导出的符号
+KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
+
+# 修复 test 命令参数问题
+ifeq ($(shell [ $(VERSION) -lt 4 ] && [ "x$(CONFIG_VENDOR_RWNX)" = "xy" ] ; echo $$?),0)
+```
+
+修复后 `aic8800_fdrv` 可正常编译，新模块已安装到 `/lib/modules/.../aic8800/` 并更新 `depmod`。
+
+---
+
+## 4. 当前状态验证（修复后）
+
+### 4.1 驱动加载状态
+```
+aic8800_fdrv    798720  0
+aic_load_fw     122880  1 aic8800_fdrv
+cfg80211       1593344  5 ... aic8800_fdrv
+```
+
+### 4.2 网络接口与连接
+```
+wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> ... state UP
+```
+
+**已成功连接 Wi-Fi**：
+```
+Connected to 32:62:23:30:83:12 (on wlan0)
+    SSID: Hong525
+    freq: 2412.0
+    signal: -22 dBm
+    rx bitrate: 39.0 MBit/s VHT-MCS 4 VHT-NSS 1
+    tx bitrate: 78.0 MBit/s VHT-MCS 8 VHT-NSS 1
+```
+
+数据收发正常：RX 383KB / TX 1MB+
+
+---
+
+## 5. 让适配器生效的标准步骤
+
+```bash
+# 1. 进入驱动目录
+cd linux_driver_sourcecode/aic8800_linux_drvier
+
+# 2. 编译两个内核模块（确保 kernel-devel 已安装）
+cd drivers/aic8800/aic_load_fw && make clean && make
+cd ../aic8800_fdrv && make clean && make
+
+# 3. 安装固件、udev 规则和内核模块
+sudo ./install_setup.sh          # 复制固件 + udev 规则
+sudo make -C drivers/aic8800/aic_load_fw install
+sudo make -C drivers/aic8800/aic8800_fdrv install
+
+# 4. ⚠️ 关键检查：确保没有 usb-storage quirk 阻止设备
+# 如果存在 /etc/modprobe.d/aic8800-quirks.conf 且包含 a69c:5721:i，必须删除！
+sudo rm -f /etc/modprobe.d/aic8800-quirks.conf
+sudo depmod -a
+
+# 5. 按顺序加载驱动
+sudo modprobe aic_load_fw
+sudo modprobe aic8800_fdrv
+
+# 6. 插入 USB 适配器，系统会自动完成：
+#    - 识别 MSC 模式 (a69c:5721)
+#    - usb-storage 绑定 → udev 规则触发 eject
+#    - 设备切换为 Bootloader 模式 (a69c:8d80)
+#    - aic_load_fw probe → 上传固件到芯片 RAM
+#    - 设备重新枚举为 Wi-Fi 模式 (2357:014e)
+#    - aic8800_fdrv probe → 注册 wlan0 接口
+#    - NetworkManager 接管，可以扫描并连接 Wi-Fi
+```
+
+---
+
+## 6. 关于 aic8800-quirks.conf 的说明
+
+该文件注释声称 *"Prevent usb-storage from binding... so aic_load_fw can upload firmware"*，但这是一个**错误假设**。`aic_load_fw` 的 `usb_device_id` 表如下：
+
+```c
+static struct usb_device_id aicwf_usb_id_table[] = {
+    {USB_DEVICE(0xA69C, 0x8800)},   // AIC8800
+    {USB_DEVICE(0xA69C, 0x8801)},   // AIC8801
+    {USB_DEVICE(0xA69C, 0x8D80)},   // AIC8800D80
+    {USB_DEVICE(0xA69C, 0x8D81)},   // AIC8800D81
+    {}
+};
+```
+
+**没有任何一项匹配 `0x5721`**。因此 `aic_load_fw` 根本无法在 MSC 模式下 probe 设备。
+
+正确的流程必须依赖 `usb-storage` → `udev eject` → 模式切换这个链条。该 quirks 文件破坏了整个链条的第一个环节。
+
+---
+
+## 7. 源码质量评估
+
+| 维度 | 评估 |
+|------|------|
+| **架构设计** | FullMAC 架构清晰，Host ↔ LMAC IPC 通过共享内存 descriptor ring 实现，设计合理 |
+| **内核兼容性** | 版本条件编译非常完善（3.x → 7.x），但每个大版本升级都需要人工补丁 |
+| **代码组织** | 部分文件过大（`rwnx_main.c` 9300+ 行），函数职责可进一步拆分 |
+| **USB 层** | 支持 Bulk IN/OUT + Message EP，有流控、电源管理和 per-STA TX 流控 |
+| **芯片兼容性** | 支持多种变体（8801/DC/DW/D80/D81），通过 `chipid` 和 `chip_id` 区分行为 |
+| **固件管理** | 双模块分离设计合理，支持 RAM patch、userconfig、DPD 校准等 |
+| **调试设施** | Debugfs、分级内核日志（`aicwf_dbg_level`）、vendor nl80211 command 齐全 |
+| **编译系统** | Makefile 支持 Ubuntu/Rockchip/Allwinner/Amlogic 多平台，但 `aic8800_fdrv` 缺少 `KBUILD_EXTRA_SYMBOLS` 导致跨模块符号引用失败 |
+
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境（特别是移除 usb-storage quirk）后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
 
 ---
