@@ -262,6 +262,62 @@ ifeq ($(shell [ $(VERSION) -lt 4 ] && [ "x$(CONFIG_VENDOR_RWNX)" = "xy" ] ; echo
 
 修复后 `aic8800_fdrv` 可正常编译，新模块已安装到 `/lib/modules/.../aic8800/` 并更新 `depmod`。
 
+### 3.4 问题四：用着用着 Wi-Fi 无法扫描/检测网络（RX URB 丢失导致 cmd queue crash）
+
+**现象**：驱动运行一段时间后（几分钟到几小时），`iw dev wlan0 scan` 返回空，无法连接或切换 Wi-Fi 网络。`dmesg` 中出现大量 `sub rx fail` 和 `cmd queue crashed`。
+
+**根因**：`aicwf_usb.c` 中存在两个 RX URB 管理 bug：
+
+1. **`aicwf_usb_rx_complete` 在 `urb->status < 0` 时永不重新提交 RX URB**
+   
+   当 USB Bulk-IN URB 完成时如果 `status < 0`（暂时性总线错误，如 `-EPROTO`、`-EILSEQ`、`-ETIMEDOUT`），`aicwf_usb_rx_complete` 直接 `return`，**不将 buffer 重新提交回 USB 层**。这导致 RX URB 池中的可用 URB 数量逐次减少。
+
+2. **`aicwf_usb_rx_submit_all_urb` 在单个 URB 提交失败时直接 `return`**
+   
+   初始化或 refill 时，如果第一个 buffer 的 `usb_submit_urb` 失败，函数立即 `return`，剩余的 buffer 都不会被尝试提交。
+
+**故障链**：
+```
+RX URB 完成时 status < 0（暂时性 USB 错误）
+    → aicwf_usb_rx_complete 直接返回，不重新提交
+    → RX URB 池逐渐耗尽（从 20 个减少到 0）
+    → 固件发送的命令确认（CFM）无法被主机接收
+    → 扫描/连接等命令等待 4000ms 超时
+    → cmd_mgr->state = RWNX_CMD_MGR_STATE_CRASHED
+    → 此后所有命令（扫描、连接、断开）都被拒绝，返回 -EPIPE
+    → Wi-Fi 无法检测任何网络
+```
+
+**修复**：修改 `aicwf_usb.c`：
+
+```c
+// 1. aicwf_usb_rx_complete：URB 错误时通过 workqueue 重新提交
+// （避免在 softirq 上下文中直接执行复杂路径）
+if (urb->status < 0 || !urb->actual_length) {
+    ...
+    schedule_work(&usb_dev->rx_urb_work);  // 取消注释，改为实际调用
+    return;
+}
+
+// 2. aicwf_usb_rx_submit_all_urb：单个失败时继续尝试其他 buffer
+// 同时添加 fail_cnt 保护，防止所有 buffer 都失败时死循环
+{
+    int fail_cnt = 0;
+    while((usb_buf = aicwf_usb_rx_buf_get(usb_dev)) != NULL) {
+        if (aicwf_usb_submit_rx_urb(usb_dev, usb_buf)) {
+            AICWFDBG(LOGERROR, "sub rx fail\n");
+            fail_cnt++;
+            if (fail_cnt >= AICWF_USB_RX_URBS)
+                break;
+            continue;
+        }
+        fail_cnt = 0;
+    }
+}
+```
+
+`aicwf_usb_rx_urb_work` 已经存在于代码中，只是之前被注释掉了。它会在进程上下文中安全地调用 `aicwf_usb_rx_submit_all_urb(usb_dev)`。
+
 ---
 
 ## 4. 当前状态验证（修复后）

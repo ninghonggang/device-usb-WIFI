@@ -170,6 +170,43 @@ make clean && make
 KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 ```
 
+### 用着用着无法扫描 Wi-Fi（`iw dev wlan0 scan` 返回空）
+
+**典型症状**：
+- `dmesg` 中出现 `sub rx fail` 和 `cmd queue crashed`
+- 驱动运行一段时间后扫描突然失效
+- 重启驱动或重新插拔 USB 可暂时恢复
+
+**根因**：RX URB 在 USB 暂时性错误后丢失，导致固件响应无法传回主机，命令队列崩溃。
+
+**检查**：
+```bash
+# 查看是否有 cmd queue crashed
+dmesg | grep -i "cmd queue crashed"
+
+# 查看是否有 sub rx fail
+dmesg | grep -i "sub rx fail"
+```
+
+**修复**：必须重新编译 `aic8800_fdrv` 并应用 RX URB 补丁（见源码 `aicwf_usb.c`）：
+1. `aicwf_usb_rx_complete` 中 `urb->status < 0` 时调用 `schedule_work(&usb_dev->rx_urb_work)`
+2. `aicwf_usb_rx_submit_all_urb` 中单个 URB 失败时 `continue` 而非 `return`
+3. 添加 `fail_cnt` 防止所有 URB 都失败时死循环
+
+补丁已包含在当前仓库中，重新编译安装即可：
+```bash
+cd drivers/aic8800/aic8800_fdrv
+make clean && make
+sudo make install
+sudo depmod -a
+sudo reboot
+```
+
+如果仍然失败，检查 `Makefile` 中是否有：
+```makefile
+KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
+```
+
 ---
 
 ## 项目仓库中的关键 Commit

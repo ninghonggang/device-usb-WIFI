@@ -301,10 +301,10 @@ static void aicwf_usb_rx_complete(struct urb *urb)
                     }
                 }
     
+                schedule_work(&usb_dev->rx_urb_work);
                 return;
             }else{
-                //schedule_work(&usb_dev->rx_urb_work);
-                aicwf_usb_rx_submit_all_urb_(usb_dev);
+                schedule_work(&usb_dev->rx_urb_work);
                 return;
             }
         }
@@ -388,10 +388,10 @@ static void aicwf_usb_rx_complete(struct urb *urb)
 				}
 			}
 
+			schedule_work(&usb_dev->rx_urb_work);
 			return;
 		}else{
-			//schedule_work(&usb_dev->rx_urb_work);
-			aicwf_usb_rx_submit_all_urb_(usb_dev);
+			schedule_work(&usb_dev->rx_urb_work);
         	return;
 		}
     }
@@ -614,15 +614,17 @@ static void aicwf_usb_rx_submit_all_urb(struct aic_usb_dev *usb_dev)
         return;
     }
 
-    while((usb_buf = aicwf_usb_rx_buf_get(usb_dev)) != NULL) {
-        if (aicwf_usb_submit_rx_urb(usb_dev, usb_buf)) {
-            AICWFDBG(LOGERROR, "sub rx fail\n");
-		return;
-            #if 0
-            AICWFDBG(LOGERROR, "usb rx refill fail\n");
-            if (usb_dev->state != USB_UP_ST)
-                return;
-            #endif
+    {
+        int fail_cnt = 0;
+        while((usb_buf = aicwf_usb_rx_buf_get(usb_dev)) != NULL) {
+            if (aicwf_usb_submit_rx_urb(usb_dev, usb_buf)) {
+                AICWFDBG(LOGERROR, "sub rx fail\n");
+                fail_cnt++;
+                if (fail_cnt >= AICWF_USB_RX_URBS)
+                    break;
+                continue;
+            }
+            fail_cnt = 0;
         }
     }
     usb_dev->rx_prepare_ready = true;
