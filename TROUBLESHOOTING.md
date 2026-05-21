@@ -1,0 +1,159 @@
+# AIC8800D80 Wi-Fi 长时间使用后无法扫描 — 排查指南
+
+> 本文档记录 AIC8800D80 USB Wi-Fi 适配器长时间运行后出现"扫描不到网络"症状的根因排查方法。
+> 驱动版本：含诊断日志和 endpoint halt 自动恢复的修改版（commit e38c12a 之后）
+
+---
+
+## 1. 问题现象
+
+- 适配器正常使用数小时后，`iw dev wlan0 scan` 返回空结果
+- `dmesg` 可能出现：
+  - `sub rx fail`（RX URB 提交失败）
+  - `cmd queue crashed`（命令队列崩溃）
+  - 或完全没有任何错误日志（旧驱动版本）
+
+## 2. 问题根因链条
+
+```
+长时间运行 → usb_submit_urb 开始偶尔/持续失败
+         ↓
+    RX URB 无法重新提交 → URB 池从 20 个逐渐耗尽到 0
+         ↓
+    没有 URB 接收 firmware 响应
+         ↓
+    scan/connect 命令超时 (4000ms)
+         ↓
+    cmd_mgr state = CRASHED
+         ↓
+    所有后续 Wi-Fi 操作返回 -EPIPE
+         ↓
+    "扫描不到任何网络"
+```
+
+## 3. 关键诊断命令
+
+### 3.1 确认症状
+
+```bash
+# 检查是否能扫描到网络
+iw dev wlan0 scan
+
+# 检查接口状态
+ip link show wlan0
+iw dev wlan0 link
+```
+
+### 3.2 收集内核日志（最重要）
+
+```bash
+# 查看最近 6 小时内核日志，过滤关键信息
+journalctl -k --since "6 hours ago" | grep -iE "usb submit rx urb fail|sub rx fail|endpoint halted|cmd queue crashed|bus is not up"
+
+# 如果上面没有输出，查看所有 AIC 相关日志
+journalctl -k --since "6 hours ago" | grep -iE "aic|rwnx|usb.*1-3"
+
+# 查看实时日志（开一个新终端持续监控）
+journalctl -k -f | grep -iE "aic|rwnx|usb submit|sub rx|cmd queue"
+```
+
+> **注意**：Fedora 使用 `systemd journal`，日志不受 dmesg 缓冲区大小限制。优先使用 `journalctl`，不要用 `dmesg`。
+
+### 3.3 检查驱动版本
+
+```bash
+# 确认运行的是含诊断日志的新版本
+md5sum /lib/modules/$(uname -r)/kernel/drivers/net/wireless/aic8800/aic8800_fdrv.ko
+# 期望输出：3313f0925be32f97af59a573155459bc
+```
+
+## 4. 常见错误码及含义
+
+| 日志关键词 | 含义 | 处理方向 |
+|-----------|------|---------|
+| `usb submit rx urb fail:-71` (`-EPROTO`) | USB 协议错误，通常信号质量差或控制器问题 | 检查 USB 端口、线缆，或换端口 |
+| `usb submit rx urb fail:-84` (`-EILSEQ`) | USB CRC 错误，信号质量差 | 同上 |
+| `usb submit rx urb fail:-110` (`-ETIMEDOUT`) | 设备无响应，固件可能已崩溃 | 需要物理拔插或重启 |
+| `usb submit rx urb fail:-32` (`-EPIPE`) | USB Bulk-IN endpoint 被 halt | **新驱动会自动 `usb_clear_halt` 恢复** |
+| `usb submit rx urb fail:-28` (`-ENOSPC`) | xHCI URB 队列满 | 驱动可能有 URB 泄漏 |
+| `usb submit rx urb fail:-19` (`-ENODEV`) | 设备已断开 | 物理连接问题 |
+| `cmd queue crashed` | 命令队列因超时进入死亡状态 | URB 耗尽导致的次生灾害 |
+
+## 5. 应急恢复步骤
+
+### 5.1 软件恢复（优先尝试）
+
+```bash
+# 1. 关闭接口
+sudo ip link set wlan0 down
+
+# 2. 卸载驱动
+sudo rmmod aic8800_fdrv aic_load_fw
+
+# 3. 重新加载驱动
+sudo modprobe aic_load_fw
+sudo modprobe aic8800_fdrv
+
+# 4. 检查接口是否恢复
+ip link show | grep wlan
+iw dev wlan0 scan
+```
+
+### 5.2 如果软件恢复失败
+
+```bash
+# 尝试通过 sysfs 重置 USB 设备（找到设备路径后执行）
+# 先找到设备路径：
+ls /sys/bus/usb/devices/ | while read d; do
+  v=$(cat /sys/bus/usb/devices/$d/idVendor 2>/dev/null)
+  p=$(cat /sys/bus/usb/devices/$d/idProduct 2>/dev/null)
+  [ "$v" = "2357" ] && [ "$p" = "014e" ] && echo $d
+done
+
+# 假设输出是 1-3，执行：
+sudo bash -c 'echo 0 > /sys/bus/usb/devices/1-3/authorized'
+sleep 2
+sudo bash -c 'echo 1 > /sys/bus/usb/devices/1-3/authorized'
+```
+
+### 5.3 终极恢复
+
+如果以上都失败：
+1. **物理拔出 Wi-Fi 适配器**，等待 3-5 秒
+2. **重新插入**
+3. 驱动会自动重新加载（因为 `/etc/modules-load.d/aic8800.conf` 配置了自动加载）
+
+## 6. 驱动重新编译/安装（如需更新）
+
+```bash
+cd /home/hong525/Desktop/temp/device-usb-WIFI/linux_driver_sourcecode/aic8800_linux_drvier/drivers/aic8800
+make clean && make
+sudo cp aic_load_fw/aic_load_fw.ko aic8800_fdrv/aic8800_fdrv.ko \
+  /lib/modules/$(uname -r)/kernel/drivers/net/wireless/aic8800/
+sudo depmod -a
+```
+
+## 7. 排查清单（Checklist）
+
+下次遇到问题时，按顺序执行：
+
+- [ ] 执行 `iw dev wlan0 scan` 确认症状
+- [ ] 执行 `journalctl` 日志收集命令（见 3.2 节）
+- [ ] 检查驱动版本 `md5sum`（见 3.3 节）
+- [ ] 尝试 5.1 软件恢复
+- [ ] 如果失败，尝试 5.2 USB 重置
+- [ ] 如果失败，执行 5.3 物理拔插
+- [ ] 把 `journalctl` 日志发给开发者分析
+
+---
+
+## 附录：相关文件位置
+
+| 文件 | 路径 |
+|------|------|
+| 驱动源码 | `linux_driver_sourcecode/aic8800_linux_drvier/drivers/aic8800/` |
+| 安装目录 | `/lib/modules/$(uname -r)/kernel/drivers/net/wireless/aic8800/` |
+| 固件目录 | `/lib/firmware/aic8800D80/` |
+| 自动加载配置 | `/etc/modules-load.d/aic8800.conf` |
+| udev 规则 | `/etc/udev/rules.d/aic.rules` |
+| 本排查指南 | `TROUBLESHOOTING.md` |
