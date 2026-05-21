@@ -538,13 +538,21 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     usb_anchor_urb(usb_buf->urb, &usb_dev->rx_submitted);
     ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
     if (ret) {
-        usb_err("usb submit rx urb fail:%d\n", ret);
+        if (printk_ratelimit())
+            usb_err("usb submit rx urb fail:%d\n", ret);
         usb_unanchor_urb(usb_buf->urb);
         aicwf_prealloc_rxbuff_free(rx_buff, &usb_dev->rx_priv->rxbuff_lock);
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
 
-        msleep(100);
-	    return -1;
+        if (ret == -EPIPE) {
+            if (printk_ratelimit())
+                usb_err("endpoint halted, clearing halt\n");
+            if (usb_clear_halt(usb_dev->udev, usb_dev->bulk_in_pipe))
+                usb_err("usb_clear_halt failed\n");
+        } else if (ret != -ENODEV && ret != -ENOENT) {
+            msleep(100);
+        }
+        return -1;
     }else{
     	atomic_inc(&rx_urb_cnt);
 	}
@@ -589,14 +597,22 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     usb_anchor_urb(usb_buf->urb, &usb_dev->rx_submitted);
     ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
     if (ret) {
-        usb_err("usb submit rx urb fail:%d\n", ret);
+        if (printk_ratelimit())
+            usb_err("usb submit rx urb fail:%d\n", ret);
         usb_unanchor_urb(usb_buf->urb);
         aicwf_dev_skb_free(usb_buf->skb);
         usb_buf->skb = NULL;
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
 
-        msleep(100);
-	    return -1;
+        if (ret == -EPIPE) {
+            if (printk_ratelimit())
+                usb_err("endpoint halted, clearing halt\n");
+            if (usb_clear_halt(usb_dev->udev, usb_dev->bulk_in_pipe))
+                usb_err("usb_clear_halt failed\n");
+        } else if (ret != -ENODEV && ret != -ENOENT) {
+            msleep(100);
+        }
+        return -1;
     }else{
     	atomic_inc(&rx_urb_cnt);
 	}
@@ -618,7 +634,8 @@ static void aicwf_usb_rx_submit_all_urb(struct aic_usb_dev *usb_dev)
         int fail_cnt = 0;
         while((usb_buf = aicwf_usb_rx_buf_get(usb_dev)) != NULL) {
             if (aicwf_usb_submit_rx_urb(usb_dev, usb_buf)) {
-                AICWFDBG(LOGERROR, "sub rx fail\n");
+                if (printk_ratelimit())
+                    AICWFDBG(LOGERROR, "sub rx fail\n");
                 fail_cnt++;
                 if (fail_cnt >= AICWF_USB_RX_URBS)
                     break;
