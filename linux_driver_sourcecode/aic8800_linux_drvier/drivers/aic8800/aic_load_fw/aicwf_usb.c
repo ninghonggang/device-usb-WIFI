@@ -1330,10 +1330,6 @@ static int aicloadfw_chipmatch(struct aic_usb_dev *usb_dev, u16 vid, u16 pid){
 		usb_dev->chipid = PRODUCT_ID_AIC8800D80;
 		AICWFDBG(LOGINFO, "%s USE AIC8800D80\r\n", __func__);
 		return 0;
-	}else if(vid == 0x2357 && pid == 0x014e){
-		usb_dev->chipid = PRODUCT_ID_AIC8800D80;
-		AICWFDBG(LOGINFO, "%s USE AIC8800D80 (TP-Link 2357:014e)\r\n", __func__);
-		return 0;
 	}else if(pid == USB_DEVICE_ID_AIC_8800D81){
         usb_dev->chipid = PRODUCT_ID_AIC8800D81;
 		AICWFDBG(LOGINFO, "%s USE AIC8800D81\r\n", __func__);
@@ -1598,8 +1594,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 
 	if(fw_loaded == 1 && 
         (id->idProduct == USB_DEVICE_ID_AIC_8801 || 
-        id->idProduct == USB_DEVICE_ID_AIC_8800D81 ||
-        id->idProduct == 0x014e)){
+        id->idProduct == USB_DEVICE_ID_AIC_8800D81)){
 		return -1;
 	}
 
@@ -1755,7 +1750,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8801)},
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8800D80)},
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8800D81)},
-    {USB_DEVICE(0x2357, 0x014e)},
     {}
 };
 
