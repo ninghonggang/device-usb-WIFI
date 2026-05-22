@@ -94,7 +94,7 @@ struct vendor_radiotap_hdr {
     u8 data[];
 };
 
-void rwnx_skb_align_8bytes(struct sk_buff *skb);
+bool rwnx_skb_align_8bytes(struct sk_buff *skb);
 
 
 /**
@@ -409,7 +409,10 @@ static void rwnx_rx_data_skb_forward(struct rwnx_hw *rwnx_hw, struct rwnx_vif *r
     }
 #endif /* CONFIG_BR_SUPPORT */
 
-	rwnx_skb_align_8bytes(rx_skb);
+	if (!rwnx_skb_align_8bytes(rx_skb)) {
+		dev_kfree_skb(rx_skb);
+		return;
+	}
 
 	rx_skb->protocol = eth_type_trans(rx_skb, rwnx_vif->ndev);
 	memset(rx_skb->cb, 0, sizeof(rx_skb->cb));
@@ -589,7 +592,10 @@ static bool rwnx_rx_data_skb(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
             }
 #endif /* CONFIG_BR_SUPPORT */
 
-		rwnx_skb_align_8bytes(rx_skb);
+		if (!rwnx_skb_align_8bytes(rx_skb)) {
+			dev_kfree_skb(rx_skb);
+			return false;
+		}
 
         rx_skb->protocol = eth_type_trans(rx_skb, rwnx_vif->ndev);
 
@@ -1540,7 +1546,10 @@ int reord_single_frame_ind(struct aicwf_rx_priv *rx_priv, struct recv_msdu *prfr
 			}
 	}
 #endif
-	rwnx_skb_align_8bytes(skb);
+	if (!rwnx_skb_align_8bytes(skb)) {
+		dev_kfree_skb(skb);
+		return -1;
+	}
 
     skb->protocol = eth_type_trans(skb, rwnx_vif->ndev);
 

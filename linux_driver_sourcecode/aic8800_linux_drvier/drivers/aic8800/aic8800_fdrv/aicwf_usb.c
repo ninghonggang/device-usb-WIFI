@@ -564,6 +564,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
 {
     struct sk_buff *skb;
     int ret;
+    gfp_t gfp = in_interrupt() ? GFP_ATOMIC : GFP_KERNEL;
 
     if (!usb_buf || !usb_dev)
         return -1;
@@ -575,9 +576,9 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     }
 
     if(aicwf_usb_rx_aggr){
-	skb = __dev_alloc_skb(AICWF_USB_AGGR_MAX_PKT_SIZE, GFP_KERNEL);
+	skb = __dev_alloc_skb(AICWF_USB_AGGR_MAX_PKT_SIZE, gfp);
     } else {
-	skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_KERNEL);
+	skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, gfp);
     }
     if (!skb) {
         pr_err("aic8800: __dev_alloc_skb failed (size=%u)\n",
@@ -1536,6 +1537,11 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
         #else
         buf = kmalloc(skb->len + 1, GFP_ATOMIC/*GFP_KERNEL*/);
         #endif
+        if (!buf) {
+            AICWFDBG(LOGERROR, "%s tx cfm buf kmalloc fail\r\n", __func__);
+            ret = -ENOMEM;
+            goto flow_ctrl;
+        }
         index += sizeof(usb_header);
         memcpy(&buf[index], (u8 *)(long)&txhdr->sw_hdr->desc, sizeof(struct txdesc_api));
         index += sizeof(struct txdesc_api);
@@ -1603,6 +1609,11 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
     #error "CONFIG_USB_NO_TRANS_DMA_MAP not supported"
     #endif
 	usb_buf->usb_align_data = (u8*)kmalloc(sizeof(u8) * buf_len + align_param, GFP_ATOMIC);
+	if (!usb_buf->usb_align_data) {
+		AICWFDBG(LOGERROR, "%s usb_align_data kmalloc fail\r\n", __func__);
+		ret = -ENOMEM;
+		goto flow_ctrl;
+	}
 
 	align = ((unsigned long)(usb_buf->usb_align_data)) & (align_param - 1);
 	memcpy(usb_buf->usb_align_data + (align_param - align), buf, buf_len);
@@ -2119,7 +2130,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
     struct aicwf_tx_priv *tx_priv = NULL;
     #endif
 
-    usb_dev = kzalloc(sizeof(struct aic_usb_dev), GFP_ATOMIC);
+    usb_dev = kzalloc(sizeof(struct aic_usb_dev), GFP_KERNEL);
     
     AICWFDBG(LOGDEBUG, "%s usb_dev:%d usb_tx_buf:%d usb_rx_buf:%d\r\n", 
         __func__, 
@@ -2138,16 +2149,12 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 
     if(!usb_dev->usb_tx_buf || !usb_dev->usb_rx_buf){
         if(usb_dev->usb_tx_buf){
-            vfree(usb_dev);
+            vfree(usb_dev->usb_tx_buf);
         }
-        
-        if(usb_dev->usb_tx_buf){
-            vfree(usb_dev);
+        if(usb_dev->usb_rx_buf){
+            vfree(usb_dev->usb_rx_buf);
         }
-        
-        if(usb_dev){
-            kfree(usb_dev);
-        }
+        kfree(usb_dev);
         AICWFDBG(LOGERROR, "%s usb_tx_buf or usb_rx_buf vmalloc fail\r\n", __func__);
         return -ENOMEM;
     }
@@ -2185,7 +2192,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
         goto out_free;
     }
 
-    bus_if = kzalloc(sizeof(struct aicwf_bus), GFP_ATOMIC);
+    bus_if = kzalloc(sizeof(struct aicwf_bus), GFP_KERNEL);
     if (!bus_if) {
         ret = -ENOMEM;
         goto out_free_usb;

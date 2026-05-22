@@ -1598,7 +1598,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 		return -1;
 	}
 
-    usb_dev = kzalloc(sizeof(struct aic_usb_dev), GFP_ATOMIC);
+    usb_dev = kzalloc(sizeof(struct aic_usb_dev), GFP_KERNEL);
     if (!usb_dev) {
         return -ENOMEM;
     }
@@ -1625,7 +1625,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
         goto out_free;
     }
 
-    bus_if = kzalloc(sizeof(struct aicwf_bus), GFP_ATOMIC);
+    bus_if = kzalloc(sizeof(struct aicwf_bus), GFP_KERNEL);
     if (!bus_if) {
         ret = -ENOMEM;
         goto out_free_usb;

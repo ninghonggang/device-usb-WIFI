@@ -50,7 +50,8 @@ static int rwnx_freq_to_idx(struct rwnx_hw *rwnx_hw, int freq)
         }
     }
 
-    BUG_ON(1);
+    WARN_ON(1);
+    return idx;
 
 exit:
     // Channel has been found, return the index

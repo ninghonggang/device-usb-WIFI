@@ -530,7 +530,7 @@ char aic_fw_path[200];
 extern void set_testmode(int);
 
 
-void rwnx_skb_align_8bytes(struct sk_buff *skb){
+bool rwnx_skb_align_8bytes(struct sk_buff *skb){
 #ifdef CONFIG_ALIGN_8BYTES
 	int align __maybe_unused;
 	u8 *data;
@@ -539,8 +539,7 @@ void rwnx_skb_align_8bytes(struct sk_buff *skb){
 	align = ((unsigned long)(skb->data + 14)) & 7;
 	if (align) {
 		if (WARN_ON(skb_headroom(skb) < 7)) {
-			dev_kfree_skb(skb);
-			skb = NULL;
+			return false;
 		} else {
 			//printk("AIDEN align1:%d rx_skb->data + 14:%p\r\n", align, skb->data + 14);
 			data = skb->data;
@@ -552,6 +551,7 @@ void rwnx_skb_align_8bytes(struct sk_buff *skb){
 		}
 	}
 #endif
+	return true;
 }
 
 int rwnx_init_cmd_array(void);
@@ -598,78 +598,76 @@ void rwnx_data_dump(char* tag, void* data, unsigned long len){
 #define QOS_MAC_HDR_LEN 26
 
 void rwnx_frame_parser(char* tag, char* data, unsigned long len){
-	char print_data[100];
+	char print_data[256];
 	int print_index = 0;
+	int remain = sizeof(print_data);
+	int n;
 
-	memset(print_data, 0, 100);
+	memset(print_data, 0, sizeof(print_data));
+
+#define APPEND_FMT(fmt, ...) do { \
+		n = snprintf(&print_data[print_index], remain, fmt, ##__VA_ARGS__); \
+		if (n > 0) { print_index += n; remain -= n; } \
+	} while(0)
 
 	if(data[0] == ASSOC_REQ){
-		sprintf(&print_data[print_index], "%s", "ASSOC_REQ \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "ASSOC_REQ \r\n");
 	}else if(data[0] == ASSOC_RSP){
-		sprintf(&print_data[print_index], "%s", "ASSOC_RSP \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "ASSOC_RSP \r\n");
 	}else if(data[0] == PROBE_REQ){
-		sprintf(&print_data[print_index], "%s", "PROBE_REQ \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "PROBE_REQ \r\n");
 	}else if(data[0] == PROBE_RSP){
-		sprintf(&print_data[print_index], "%s", "PROBE_RSP \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "PROBE_RSP \r\n");
 	}else if(data[0] == ACTION){
-		sprintf(&print_data[print_index], "%s", "ACTION ");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "ACTION ");
 		if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x00){
-			sprintf(&print_data[print_index], "%s", "GO_NEG_REQ \r\n");
+			APPEND_FMT("%s", "GO_NEG_REQ \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x01){
-			sprintf(&print_data[print_index], "%s", "GO_NEG_RSP \r\n");
+			APPEND_FMT("%s", "GO_NEG_RSP \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x02){
-			sprintf(&print_data[print_index], "%s", "GO_NEG_CFM \r\n");
+			APPEND_FMT("%s", "GO_NEG_CFM \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x03){
-			sprintf(&print_data[print_index], "%s", "P2P_INV_REQ \r\n");
+			APPEND_FMT("%s", "P2P_INV_REQ \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x04){
-			sprintf(&print_data[print_index], "%s", "P2P_INV_RSP \r\n");
+			APPEND_FMT("%s", "P2P_INV_RSP \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x05){
-			sprintf(&print_data[print_index], "%s", "DD_REQ \r\n");
+			APPEND_FMT("%s", "DD_REQ \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x06){
-			sprintf(&print_data[print_index], "%s", "DD_RSP \r\n");
+			APPEND_FMT("%s", "DD_RSP \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x07){
-			sprintf(&print_data[print_index], "%s", "PD_REQ \r\n");
+			APPEND_FMT("%s", "PD_REQ \r\n");
 		}else if(data[ACTION_MAC_HDR_LEN] == 0x04 && data[ACTION_MAC_HDR_LEN + 6] == 0x08){
-			sprintf(&print_data[print_index], "%s", "PD_RSP \r\n");
+			APPEND_FMT("%s", "PD_RSP \r\n");
 		}else{
-			sprintf(&print_data[print_index], "%s(0x%x 0x%x) \r\n", "UNKNOW",
+			APPEND_FMT("%s(0x%x 0x%x) \r\n", "UNKNOW",
 				data[ACTION_MAC_HDR_LEN], data[ACTION_MAC_HDR_LEN + 6]);
 		}
-		print_index = strlen(print_data);
 	}else if(data[0] == AUTH){
-		sprintf(&print_data[print_index], "%s", "AUTH \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "AUTH \r\n");
 	}else if(data[0] == DEAUTH){
-		sprintf(&print_data[print_index], "%s", "DEAUTH \r\n");
-		print_index = strlen(print_data);
+		APPEND_FMT("%s", "DEAUTH \r\n");
 	}else if(data[0] == QOS){
 		if(data[QOS_MAC_HDR_LEN + 6] == 0x88 && data[QOS_MAC_HDR_LEN + 7] == 0x8E){
-			sprintf(&print_data[print_index], "%s", "QOS_802.1X ");
+			APPEND_FMT("%s", "QOS_802.1X ");
 			if(data[QOS_MAC_HDR_LEN + 9] == 0x03){
-				sprintf(&print_data[print_index], "%s", "EAPOL \r\n");
+				APPEND_FMT("%s", "EAPOL \r\n");
 			}else if(data[QOS_MAC_HDR_LEN + 9] == 0x00){
-				sprintf(&print_data[print_index], "%s", "EAP_PACKAGE ");
-				print_index = strlen(print_data);
+				APPEND_FMT("%s", "EAP_PACKAGE ");
 				if(data[QOS_MAC_HDR_LEN + 12] == 0x01){
-					sprintf(&print_data[print_index], "%s", "EAP_REQ \r\n");
+					APPEND_FMT("%s", "EAP_REQ \r\n");
 				}else if(data[QOS_MAC_HDR_LEN + 12] == 0x02){
-					sprintf(&print_data[print_index], "%s", "EAP_RSP \r\n");
+					APPEND_FMT("%s", "EAP_RSP \r\n");
 				}else if(data[QOS_MAC_HDR_LEN + 12] == 0x04){
-					sprintf(&print_data[print_index], "%s", "EAP_FAIL \r\n");
+					APPEND_FMT("%s", "EAP_FAIL \r\n");
 				}else{
-					sprintf(&print_data[print_index], "%s", "UNKNOW \r\n");
+					APPEND_FMT("%s", "UNKNOW \r\n");
 				}
 			}else if(data[QOS_MAC_HDR_LEN + 9] == 0x01){
-				sprintf(&print_data[print_index], "%s","EAP_START \r\n");
+				APPEND_FMT("%s","EAP_START \r\n");
 			}
-			print_index = strlen(print_data);
 		}
 	}
+#undef APPEND_FMT
 
 	if(print_index > 0){
 		AICWFDBG(LOGDATA, "%s %s", tag, print_data);
@@ -4265,7 +4263,8 @@ static int rwnx_cfg80211_sched_scan_start(struct wiphy *wiphy,
         return -EBUSY;
     }
 
-    scan_request = (struct cfg80211_scan_request *)kmalloc(sizeof(struct cfg80211_scan_request), GFP_KERNEL);
+    scan_request = (struct cfg80211_scan_request *)kmalloc(sizeof(struct cfg80211_scan_request) +
+                       sizeof(struct ieee80211_channel *) * request->n_channels, GFP_KERNEL);
 
     scan_request->ssids = request->ssids;
     scan_request->n_channels = request->n_channels;
