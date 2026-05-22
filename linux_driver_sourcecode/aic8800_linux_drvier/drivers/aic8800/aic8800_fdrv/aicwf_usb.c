@@ -1913,8 +1913,9 @@ static int aicwf_parse_usb(struct aic_usb_dev *usb_dev, struct usb_interface *in
 		if(usb_dev->chipid == PRODUCT_ID_AIC8800DC){
 			AICWFDBG(LOGERROR, "AIC8800DC change to AIC8800DW\n");
 			usb_dev->chipid = PRODUCT_ID_AIC8800DW;
-		}else if (usb_dev->chipid == PRODUCT_ID_AIC8800D81) {
-			AICWFDBG(LOGERROR, "AIC8800D80\n");
+		}else if (usb_dev->chipid == PRODUCT_ID_AIC8800D81 ||
+			  usb_dev->chipid == PRODUCT_ID_AIC8800DW) {
+			AICWFDBG(LOGERROR, "AIC8800D80/DW single interface, continue\n");
         } else {
 			ret = -ENODEV;
 			goto exit;
