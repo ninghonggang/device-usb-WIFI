@@ -68,6 +68,8 @@ sudo iw dev wlan0 scan | grep SSID
 - `ip link` 出现 `wlan0`
 - `iw dev wlan0 info` 显示 `type managed`
 
+> **Fedora 注意**：`dmesg` 默认受 `kernel.dmesg_restrict` 保护，非 root 执行会报 `Operation not permitted`。请使用 `sudo dmesg` 或 `sudo journalctl -k` 查看内核日志。
+
 ---
 
 ## 已知陷阱（必读）
@@ -107,6 +109,23 @@ make clean && make && sudo make install
 
 sudo depmod -a
 ```
+
+### 陷阱 4：芯片匹配错误导致系统 hang（TP-Link D80）
+
+如果 `insmod aic8800_fdrv.ko` 后终端逐渐冻结、`dmesg` 出现 endless `usb submit msg rx urb fail:-8`，说明 `aicwf_usb_chipmatch()` 将 `2357:014e` 错误映射到了 `PRODUCT_ID_AIC8800DW`。
+
+D80 硬件没有 MSG IN endpoint，只有 D81 才会跳过 MSG IN EP 初始化。**确保源码中 TP-Link 分支映射到 D81**：
+
+```c
+// aic8800_fdrv/aicwf_usb.c
+}else if(vid == USB_VENDOR_ID_TP && pid == USB_PRODUCT_ID_TP){
+    usb_dev->chipid = PRODUCT_ID_AIC8800D81;   // ← 必须是 D81
+    aicwf_usb_rx_aggr = true;
+    return 0;
+}
+```
+
+同时确保 `aic_load_fw` **不**包含 `2357:014e`（它只应匹配 bootloader PID：`0x8800`、`0x8801`、`0x8d80`、`0x8d81`）。
 
 ---
 
@@ -215,3 +234,9 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 |--------|------|
 | `179659e` | 原始内核 7.0 兼容性补丁（cfg80211 API、timer API 等） |
 | `ad2bb56` | 修复 `aic8800_fdrv` Makefile 编译问题（`KBUILD_EXTRA_SYMBOLS` + shell test bug） |
+| `e9af79d` | 修复 RX URB 丢失 bug（workqueue 重新提交 + 单点失败 continue） |
+| `e38c12a` | 添加 endpoint halt 自动恢复（`-EPIPE` → `usb_clear_halt`） |
+| `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |
+| `9f8bc1e` | 为 TP-Link D80 启用 RX 聚合（`aicwf_usb_rx_aggr = true`） |
+| `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查 |
+| `2578c26` | **最终修复**：将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |

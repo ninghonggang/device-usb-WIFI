@@ -147,6 +147,28 @@ sudo depmod -a
 
 ---
 
+## 附录 B：`insmod` 时系统 hang / 无限 `usb submit msg rx urb fail:-8`
+
+**专属症状**：`dmesg` 被 `usb submit msg rx urb fail:-8` 刷屏，终端逐渐失去响应，必须强制断电或 `sysrq` 重启。
+
+**根因**：TP-Link `2357:014e` 被错误映射到了 `PRODUCT_ID_AIC8800DW`。D80 硬件**没有 MSG IN bulk endpoint**，但 DW 不在 `CONFIG_USB_MSG_IN_EP` 的 skip 列表中，驱动会无限尝试提交 URB 到不存在的 endpoint。
+
+**修复**：确保 `aicwf_usb_chipmatch()` 将 TP-Link `2357:014e` 映射到 `PRODUCT_ID_AIC8800D81`：
+
+```c
+}else if(vid == USB_VENDOR_ID_TP && pid == USB_PRODUCT_ID_TP){
+    usb_dev->chipid = PRODUCT_ID_AIC8800D81;   // ← 必须是 D81，不能是 DW
+    aicwf_usb_rx_aggr = true;
+    return 0;
+}
+```
+
+D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以支持 D80/D81 硅片的聚合 RX buffer。
+
+**注意**：`dmesg` 在 Fedora 上默认需要 root 权限读取。如果 `dmesg` 报 `Operation not permitted`，使用 `sudo dmesg` 或 `sudo journalctl -k`。
+
+---
+
 ## 附录：相关文件位置
 
 | 文件 | 路径 |
@@ -157,3 +179,4 @@ sudo depmod -a
 | 自动加载配置 | `/etc/modules-load.d/aic8800.conf` |
 | udev 规则 | `/etc/udev/rules.d/aic.rules` |
 | 本排查指南 | `TROUBLESHOOTING.md` |
+| 芯片匹配与 MSG IN EP 分析 | `ANALYSIS.md` 第 3.5 节 |

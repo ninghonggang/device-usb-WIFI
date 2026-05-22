@@ -17,7 +17,8 @@
 | **驱动版本** | rwnx v6.4.3.0 (release 2023_1212) |
 | **固件版本** | `li Jan 22 2024 21:31:40 - g12ee6af` |
 | **内核支持声明** | 官方 3.10 ~ 6.14；实际经补丁后支持到 7.0.4 |
-| **生效网络接口** | `wlan0` (MAC: c6:3b:24:b3:70:ba) |
+| **生效网络接口** | `wlan0` |
+| **芯片匹配** | `2357:014e` → `PRODUCT_ID_AIC8800D81` |
 
 ---
 
@@ -325,8 +326,8 @@ if (urb->status < 0 || !urb->actual_length) {
 ### 4.1 驱动加载状态
 ```
 aic8800_fdrv    798720  0
-aic_load_fw     122880  1 aic8800_fdrv
-cfg80211       1593344  5 ... aic8800_fdrv
+aic_load_fw     126976  1 aic8800_fdrv
+cfg80211       1593344  1 aic8800_fdrv
 ```
 
 ### 4.2 网络接口与连接
@@ -338,13 +339,23 @@ wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> ... state UP
 ```
 Connected to 32:62:23:30:83:12 (on wlan0)
     SSID: Hong525
-    freq: 2412.0
+    freq: 2462.0
     signal: -22 dBm
     rx bitrate: 39.0 MBit/s VHT-MCS 4 VHT-NSS 1
     tx bitrate: 78.0 MBit/s VHT-MCS 8 VHT-NSS 1
 ```
 
-数据收发正常：RX 383KB / TX 1MB+
+数据收发正常，HT/VHT/HE 能力全部启用，2.4G 和 5G 扫描均正常。
+
+### 4.3 关键 dmesg 日志（成功路径）
+```
+aicwf_usb_chipmatch USE AIC8800D81 (TP-Link 2357:014e)
+rwnx_platform_init rwnx_cfg80211_init exit
+New interface create wlan0
+P2P interface started
+rwnx_send_sm_connect_req drv_vif_index:0 connect to Hong525(7) channel:2462
+rwnx_rx_sm_connect_ind cfg80211_connect_result pass
+```
 
 ---
 
@@ -432,3 +443,19 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `aic_load_fw/aicwf_usb.c` | 固件加载器的 USB 层 |
 | `aic8800_fdrv/rwnx_main.c` | cfg80211 / wiphy 核心 |
 | `aic8800_fdrv/rwnx_platform.c` | 固件加载、平台初始化 |
+
+
+## 9. 关键 Commit 清单
+
+| Commit | 说明 |
+|--------|------|
+| `179659e` | 原始内核 7.0 兼容性补丁（cfg80211 API、timer API 等） |
+| `ad2bb56` | 修复 `aic8800_fdrv` Makefile 编译问题（`KBUILD_EXTRA_SYMBOLS` + shell test bug） |
+| `e9af79d` | 修复 RX URB 丢失 bug：workqueue 重新提交 + 单点失败 continue |
+| `e38c12a` | 添加 endpoint halt 自动恢复（`-EPIPE` → `usb_clear_halt`） |
+| `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |
+| `9f8bc1e` | 为 TP-Link D80 启用 RX 聚合（`aicwf_usb_rx_aggr = true`） |
+| `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查（DC→DW fallback + D81/DW bypass） |
+| `2578c26` | **最终修复**：将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
+
+**总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境（移除 usb-storage quirk、使用正确的 chipid 映射）后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
