@@ -321,7 +321,7 @@ static void aicwf_usb_rx_complete(struct urb *urb)
             usb_err("rx_priv->rxq is over flow!!!\n");
             aicwf_prealloc_rxbuff_free(rx_buff, &rx_priv->rxbuff_lock);
             aicwf_usb_rx_buf_put(usb_dev, usb_buf);
-            aicwf_usb_rx_submit_all_urb_(usb_dev);
+            schedule_work(&usb_dev->rx_urb_work);
             return;
         }
         spin_unlock_irqrestore(&rx_priv->rxqlock, flags);
@@ -367,7 +367,7 @@ static void aicwf_usb_rx_complete(struct urb *urb)
     if (urb->actual_length > urb->transfer_buffer_length) {
         aicwf_dev_skb_free(skb);
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
-        aicwf_usb_rx_submit_all_urb_(usb_dev);
+        schedule_work(&usb_dev->rx_urb_work);
         return;
     }
 
@@ -431,8 +431,7 @@ static void aicwf_usb_rx_complete(struct urb *urb)
 #endif
 		
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
-        aicwf_usb_rx_submit_all_urb_(usb_dev);
-        //schedule_work(&usb_dev->rx_urb_work);
+        schedule_work(&usb_dev->rx_urb_work);
     } else {
         aicwf_dev_skb_free(skb);
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
@@ -576,9 +575,9 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     }
 
     if(aicwf_usb_rx_aggr){
-	skb = __dev_alloc_skb(AICWF_USB_AGGR_MAX_PKT_SIZE, GFP_ATOMIC/*GFP_KERNEL*/);
+	skb = __dev_alloc_skb(AICWF_USB_AGGR_MAX_PKT_SIZE, GFP_KERNEL);
     } else {
-	skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_ATOMIC/*GFP_KERNEL*/);
+	skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_KERNEL);
     }
     if (!skb) {
         pr_err("aic8800: __dev_alloc_skb failed (size=%u)\n",
