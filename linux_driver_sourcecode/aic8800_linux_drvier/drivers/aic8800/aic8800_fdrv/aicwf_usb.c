@@ -581,6 +581,8 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
 	skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_ATOMIC/*GFP_KERNEL*/);
     }
     if (!skb) {
+        pr_err("aic8800: __dev_alloc_skb failed (size=%u)\n",
+               aicwf_usb_rx_aggr ? AICWF_USB_AGGR_MAX_PKT_SIZE : AICWF_USB_MAX_PKT_SIZE);
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
         return -1;
     }
@@ -597,18 +599,16 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     usb_anchor_urb(usb_buf->urb, &usb_dev->rx_submitted);
     ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
     if (ret) {
-        if (printk_ratelimit())
-            usb_err("usb submit rx urb fail:%d\n", ret);
+        pr_err("aic8800: usb_submit_urb(rx) failed: %d\n", ret);
         usb_unanchor_urb(usb_buf->urb);
         aicwf_dev_skb_free(usb_buf->skb);
         usb_buf->skb = NULL;
         aicwf_usb_rx_buf_put(usb_dev, usb_buf);
 
         if (ret == -EPIPE) {
-            if (printk_ratelimit())
-                usb_err("endpoint halted, clearing halt\n");
+            pr_err("aic8800: endpoint halted, clearing halt\n");
             if (usb_clear_halt(usb_dev->udev, usb_dev->bulk_in_pipe))
-                usb_err("usb_clear_halt failed\n");
+                pr_err("aic8800: usb_clear_halt failed\n");
         } else if (ret != -ENODEV && ret != -ENOENT) {
             msleep(100);
         }
@@ -634,11 +634,12 @@ static void aicwf_usb_rx_submit_all_urb(struct aic_usb_dev *usb_dev)
         int fail_cnt = 0;
         while((usb_buf = aicwf_usb_rx_buf_get(usb_dev)) != NULL) {
             if (aicwf_usb_submit_rx_urb(usb_dev, usb_buf)) {
-                if (printk_ratelimit())
-                    AICWFDBG(LOGERROR, "sub rx fail\n");
                 fail_cnt++;
-                if (fail_cnt >= AICWF_USB_RX_URBS)
+                if (fail_cnt >= AICWF_USB_RX_URBS) {
+                    pr_err("aic8800: rx urb refill stopped after %d consecutive failures\n",
+                           fail_cnt);
                     break;
+                }
                 continue;
             }
             fail_cnt = 0;
