@@ -127,6 +127,18 @@ D80 硬件没有 MSG IN endpoint，只有 D81 才会跳过 MSG IN EP 初始化�
 
 同时确保 `aic_load_fw` **不**包含 `2357:014e`（它只应匹配 bootloader PID：`0x8800`、`0x8801`、`0x8d80`、`0x8d81`）。
 
+### 陷阱 5：内存压力时系统死锁（RX URB GFP_KERNEL）
+
+代码审查发现 `aicwf_usb_submit_rx_urb` 在 URB 完成回调中使用了 `GFP_KERNEL` 分配 RX skb。URB 完成回调运行在中断上下文，`GFP_KERNEL` 在此上下文中是非法的，内存压力时会导致死锁。
+
+**修复状态**：已在 commit `a5ddce1` 中修复，使用 `in_interrupt() ? GFP_ATOMIC : GFP_KERNEL`。如果你使用的是自定义修改版驱动，请确保 RX URB refill 路径不从中断上下文使用 `GFP_KERNEL`。
+
+### 陷阱 6：scan 触发堆溢出
+
+`cfg80211_scan_request` 在 kernel 7.0 中带有柔性数组成员 `channels[]`。驱动原代码 `kmalloc(sizeof(struct cfg80211_scan_request))` 未给 `channels[]` 分配空间，每次 scan 都会堆溢出。
+
+**修复状态**：已在 commit `a5ddce1` 中修复。旧版本驱动在 scan 时可能触发随机崩溃。
+
 ---
 
 ## 系统配置持久性检查清单
@@ -234,6 +246,13 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 |--------|------|
 | `179659e` | 原始内核 7.0 兼容性补丁（cfg80211 API、timer API 等） |
 | `ad2bb56` | 修复 `aic8800_fdrv` Makefile 编译问题（`KBUILD_EXTRA_SYMBOLS` + shell test bug） |
+| `e9af79d` | 修复 RX URB 丢失 bug（workqueue 重新提交 + 单点失败 continue） |
+| `e38c12a` | 添加 endpoint halt 自动恢复（`-EPIPE` → `usb_clear_halt`） |
+| `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |
+| `9f8bc1e` | 为 TP-Link D80 启用 RX 聚合（`aicwf_usb_rx_aggr = true`） |
+| `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查 |
+| `2578c26` | 将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
+| `a5ddce1` | **代码审查批量修复**：GFP_KERNEL irq 修复、vfree、scan 堆溢出、UAF、栈溢出等 10 项 |
 | `e9af79d` | 修复 RX URB 丢失 bug（workqueue 重新提交 + 单点失败 continue） |
 | `e38c12a` | 添加 endpoint halt 自动恢复（`-EPIPE` → `usb_clear_halt`） |
 | `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |

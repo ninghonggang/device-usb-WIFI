@@ -169,6 +169,21 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 
 ---
 
+## 附录 C：代码审查发现的隐藏 Bug（已修复）
+
+以下问题不会立即暴露，但在特定条件下会导致崩溃或死锁：
+
+| 症状 | 根因 | 修复版本 |
+|------|------|----------|
+| 系统死锁（内存压力时） | `aicwf_usb_submit_rx_urb` 在 URB 完成回调中使用 `GFP_KERNEL` 分配 skb | `a5ddce1` |
+| 随机内核 panic（scan 时） | `cfg80211_scan_request` 未给 `channels[]` 柔性数组分配空间，堆溢出 | `a5ddce1` |
+| 随机内核 panic（firmware 异常帧） | `rwnx_msg_rx.c:53` 无条件 `BUG_ON(1)` | `a5ddce1` |
+| probe 时内存分配器损坏 | `vfree(usb_dev)` 误释放 + double-free | `a5ddce1` |
+| TX 时 NULL 指针解引用 | TX path 中 `kmalloc` 结果未检查 | `a5ddce1` |
+| RX 时 use-after-free | `rwnx_skb_align_8bytes` 在 headroom 不足时释放 skb，调用者继续访问 | `a5ddce1` |
+
+---
+
 ## 附录：相关文件位置
 
 | 文件 | 路径 |

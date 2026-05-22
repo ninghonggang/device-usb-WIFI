@@ -445,7 +445,29 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `aic8800_fdrv/rwnx_platform.c` | 固件加载、平台初始化 |
 
 
-## 9. 关键 Commit 清单
+## 9. 独立代码审查发现的新 Bug（已修复）
+
+在 HEAD `0e8c028` 基础上进行独立代码审查，发现以下未记录的代码缺陷，已在 commit `a5ddce1` 中批量修复：
+
+| # | 问题 | 文件 | 修复 |
+|---|------|------|------|
+| 1 | `GFP_KERNEL` 在中断上下文使用 | `aicwf_usb.c` | `in_interrupt()? GFP_ATOMIC : GFP_KERNEL` |
+| 2 | `vfree(usb_dev)` 误释放 + double-free | `aicwf_usb.c` | 改为 `vfree(usb_tx_buf)` / `vfree(usb_rx_buf)` |
+| 3 | `cfg80211_scan_request` 堆溢出 | `rwnx_main.c` | kmalloc 时追加 `channels[]` 空间 |
+| 4 | TX path `kmalloc` 无 NULL 检查 | `aicwf_usb.c` | 添加 NULL 检查后返回 `-ENOMEM` |
+| 5 | `strcpy(rb.name, nla_data)` 栈溢出 | `aic_vendor.c` | 改为 `strscpy` |
+| 6 | 无条件 `BUG_ON(1)` | `rwnx_msg_rx.c` | 改为 `WARN_ON(1)` + 优雅返回 |
+| 7 | `sprintf(aic_fw_path,...)` 源目重叠 | `aicwf_compat_8800d80.c` | 使用临时 buffer + `snprintf` |
+| 8 | `rwnx_skb_align_8bytes` UAF | `rwnx_main.c` / `rwnx_rx.c` | 函数改返回 `bool`，调用者检查并释放 |
+| 9 | `print_data[100]` 栈溢出 | `rwnx_main.c` | 扩容到 256 字节 + 有界 `snprintf` |
+| 10 | `kzalloc(..., GFP_ATOMIC)` in probe | `aicwf_usb.c` (两处) | 改为 `GFP_KERNEL` |
+
+**审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
+- `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
+- `rwnx_build_bcn()` 不存在 double-free（旧 head 已正确释放，新 head 正常保存）
+- `p2p_alive_timer_count > 2` **不是**死代码（2 秒无 P2P 活动即触发，符合 AIDEN workaround 意图）
+
+## 10. 关键 Commit 清单
 
 | Commit | 说明 |
 |--------|------|
@@ -456,6 +478,7 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |
 | `9f8bc1e` | 为 TP-Link D80 启用 RX 聚合（`aicwf_usb_rx_aggr = true`） |
 | `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查（DC→DW fallback + D81/DW bypass） |
-| `2578c26` | **最终修复**：将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
+| `2578c26` | 将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
+| `a5ddce1` | **代码审查批量修复**：GFP_KERNEL irq 修复、vfree、scan 堆溢出、UAF、栈溢出等 10 项 |
 
-**总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境（移除 usb-storage quirk、使用正确的 chipid 映射）后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
+**总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
