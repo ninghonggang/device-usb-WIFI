@@ -206,6 +206,13 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | RX/MSG RX buffer 泄露 | 队列溢出时未归还 buffer 到 free list | `80f2a46` |
 | align_data 内存泄露 | `usb_align_data` kmalloc 失败时未释放 `usb_buf->skb` | `80f2a46` |
 | userconfig 栈溢出 | `command[64]` / `value[100]` 无边界检查 | `80f2a46` |
+| cmd_malloc NULL deref | `rwnx_cmd_malloc()` 返回 NULL 时直接解引用 | `d964083` |
+| spin_unlock_bh 不匹配 | `spin_lock_bh()` 配 `spin_unlock()` 导致 BH 未恢复 | `d964083` |
+| TX CFM buffer 大小不足 | `kmalloc(skb->len + 1)` 依赖 headroom 不变量 | `d964083` |
+| rwnx_plat 内存泄露 | probe 失败时未释放 `rwnx_plat` | `d964083` |
+| msg_zalloc 原子分配 | 无条件 `GFP_ATOMIC` 浪费原子内存池 | `d964083` |
+| usb_submit_urb 原子标志 | 进程上下文错误使用 `GFP_ATOMIC` | `d964083` |
+| MODULE_SOFTDEP 缺失 | `aic_load_fw` 缺少对 `aic8800_fdrv` 的 softdep | `d964083` |
 
 ---
 

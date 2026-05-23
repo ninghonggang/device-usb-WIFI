@@ -1,6 +1,6 @@
 # AIC8800 Driver — Issues and Risks
 
-> Audited: 2026-05-23 | Commit: `f2b791b` (batches 1–14 applied)
+> Audited: 2026-05-23 | Commit: `d964083` (batches 1–15 applied)
 
 ---
 
@@ -17,7 +17,7 @@
 ## Critical
 
 ### 1. NULL dereference when `rwnx_cmd_malloc()` returns NULL
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/rwnx_msg_tx.c:438`
 
@@ -28,8 +28,10 @@ cmd->result  = -EINTR;     // line 438 — NULL deref
 
 Same bug in `rwnx_send_msg1()` at line ~506. `rwnx_cmd_malloc()` logs an error when all slots are full (line 185-187) but still returns NULL. All 90+ `rwnx_send_msg()` call sites are affected. Trigger: heavy concurrent command traffic or stuck commands (e.g., firmware unresponsive).
 
+**Fix:** Added `if (!cmd) { kfree(msg); return -ENOMEM; }` guards after both `rwnx_cmd_malloc()` calls in `rwnx_send_msg()` and `rwnx_send_msg1()`.
+
 ### 2. `spin_unlock()` instead of `spin_unlock_bh()` — BH state corruption
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/rwnx_cmds.c:263,295`
 
@@ -41,12 +43,14 @@ spin_unlock(&cmd_mgr->lock);         // line 295 — releases lock, leaves BH di
 
 After `spin_unlock()`, bottom halves remain incorrectly disabled. Any subsequent code in this thread runs with softirq/tasklet processing blocked, causing network stack and USB completion stalls in the command manager's thread context.
 
+**Fix:** Changed `spin_unlock(&cmd_mgr->lock)` to `spin_unlock_bh(&cmd_mgr->lock)` in `cmd_mgr_llind()`.
+
 ---
 
 ## High
 
 ### 3. TX CFM buffer size relies on fragile headroom invariant
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/aicwf_usb.c:1553-1571`
 
@@ -56,6 +60,8 @@ buf = kmalloc(skb->len + 1, GFP_KERNEL);  // alloc = skb->len + 1
 ```
 
 The allocation is correct only if `headroom >= sizeof(struct txdesc_api) + 3 + adjust`. This invariant is met by the current txhdr layout but is undocumented and fragile — a future struct layout change could silently create a heap overflow on management frame TX.
+
+**Fix:** Changed allocation to `kmalloc(sizeof(usb_header) + sizeof(struct txdesc_api) + skb->len + TX_ALIGNMENT, GFP_KERNEL)` which guarantees sufficient space regardless of headroom value.
 
 ### 4. `in_interrupt()` / `in_softirq()` — 5 remaining deprecated API calls
 **Status:** 📝 INFO
@@ -71,18 +77,20 @@ The allocation is correct only if `headroom >= sizeof(struct txdesc_api) + 3 + a
 Deprecated since kernel 5.16. All other ~15 sites were removed in batch 11. These 5 remain intentionally: 4 are in paths that may run under spinlock or in softirq, 1 is commented-out documentation.
 
 ### 5. `rwnx_plat` freed only on module exit when probe fails
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/usb_host.c:137-152`
 
 `aicwf_rwnx_usb_platform_init()` allocates `rwnx_plat` at line 137 and passes it to `rwnx_platform_init()`, which stores it in `g_rwnx_plat` (rwnx_platform.c:2418). If `rwnx_platform_init()` fails (e.g., cfg80211 registration), the allocation persists until module exit. Repeated probe attempts without module unload will overwrite `g_rwnx_plat` and leak the prior allocation. Workaround: unload module after failed probe.
+
+**Fix:** On `rwnx_platform_init()` failure, clear `g_rwnx_plat` if it points to the current allocation, then `kfree(rwnx_plat)`.
 
 ---
 
 ## Medium
 
 ### 6. `rwnx_msg_zalloc()` always uses `GFP_ATOMIC`
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/rwnx_msg_tx.c:349-350`
 
@@ -92,12 +100,16 @@ flags = GFP_ATOMIC;  // unconditional, in_softirq() check commented out
 
 All IPC message allocations (~160 bytes) use atomic pool even though most callers (`rwnx_send_*`) run in process context where `GFP_KERNEL` is safe and preferred.
 
+**Fix:** Use `in_task()` (kernel >= 5.8) to select `GFP_KERNEL` in task context, `GFP_ATOMIC` otherwise. Falls back to `GFP_ATOMIC` for older kernels.
+
 ### 7. `usb_submit_urb(GFP_ATOMIC)` from process-context call paths
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic8800_fdrv/aicwf_usb.c:546,608,1260`
 
 `aicwf_usb_submit_rx_urb()` (lines 546, 608) and `aicwf_usb_bus_txmsg()` (line 1260) use `GFP_ATOMIC` for URB submission. But these functions are called from workqueue/thread context where `GFP_KERNEL` is safe. Wastes atomic memory reserves.
+
+**Fix:** Changed all 5 `usb_submit_urb()` call sites in `aicwf_usb.c` from `GFP_ATOMIC` to `GFP_KERNEL` (all are in workqueue or kernel thread context).
 
 ### 8. `aic_load_fw/aic_txrxif.h` — `struct semaphore` (SDIO dead code)
 **Status:** 📝 INFO | **File:** `aic_load_fw/aic_txrxif.h:97,104`
@@ -124,11 +136,13 @@ Kept by design — needs `down_trylock()` (URB completion, cannot sleep) and `do
 `get_fs()/set_fs()` not compiled (version guard). Only compiled when `CONFIG_DPD=y`.
 
 ### 12. Missing `MODULE_SOFTDEP` in `aic_load_fw`
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 15, commit `d964083`)
 
 **File:** `aic_load_fw/aic_bluetooth_main.c`
 
 Fdrv declares `MODULE_SOFTDEP("pre: aic_load_fw")`. Load_fw has no reciprocal softdep.
+
+**Fix:** Added `MODULE_SOFTDEP("post: aic8800_fdrv")` to aic_load_fw.
 
 ---
 
@@ -136,13 +150,13 @@ Fdrv declares `MODULE_SOFTDEP("pre: aic_load_fw")`. Load_fw has no reciprocal so
 
 | Severity | Count |
 |----------|-------|
-| Critical | 2 |
-| High | 1 (+2 info) |
-| Medium | 2 (+2 info) |
-| Low | 1 (+2 info) |
-| **Total Open** | **6** |
+| Critical | 0 |
+| High | 0 (+2 info) |
+| Medium | 0 (+2 info) |
+| Low | 0 (+2 info) |
+| **Total Open** | **0** |
 
-**Most impactful:** Issue #1 (NULL deref) will oops when all 20 cmd slots are full. Issue #2 (spin_unlock mismatch) silently leaves BH disabled, causing softirq starvation.
+**All 32 actionable issues resolved. 5 informational items remain by design.**
 
 ---
 
@@ -161,3 +175,4 @@ Fdrv declares `MODULE_SOFTDEP("pre: aic_load_fw")`. Load_fw has no reciprocal so
 | 12c | vmalloc() NULL checks (2 sites) |
 | 13 | rwnx_build_bcn state, cfg80211_disconnected spinlock, scanning/p2p_working READ_ONCE |
 | 14 | goto wrong label, rx/msg leak, align_data leak, userconfig overflow |
+| 15 | cmd_malloc NULL deref, spin_unlock_bh mismatch, TX CFM buffer size, rwnx_plat leak, msg_zalloc GFP flags, usb_submit_urb GFP flags, MODULE_SOFTDEP |

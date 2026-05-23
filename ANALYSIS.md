@@ -509,8 +509,15 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 51 | RX/MSG RX buffer 泄露 | `aicwf_usb.c` | 队列溢出时归还 buffer 到 free list |
 | 52 | `align_data` kmalloc 失败内存泄露 | `aicwf_usb.c` | 失败路径释放 `usb_buf->skb` |
 | 53 | userconfig parser 栈溢出 | `rwnx_platform.c` | `command[64]` / `value[100]` 边界检查 |
+| 54 | `rwnx_cmd_malloc()` NULL deref | `rwnx_msg_tx.c` | `rwnx_send_msg()` / `rwnx_send_msg1()` 添加 NULL 检查 |
+| 55 | `spin_unlock()` 不匹配 `spin_unlock_bh()` | `rwnx_cmds.c` | `cmd_mgr_llind()` 修复为 `spin_unlock_bh()` |
+| 56 | TX CFM buffer 依赖脆弱 headroom 不变量 | `aicwf_usb.c` | 分配足够空间：`sizeof(usb_header) + sizeof(txdesc_api) + skb->len + TX_ALIGNMENT` |
+| 57 | `rwnx_plat` probe 失败内存泄露 | `usb_host.c` | 失败时 `kfree(rwnx_plat)` 并清除 `g_rwnx_plat` |
+| 58 | `rwnx_msg_zalloc()` 无条件 `GFP_ATOMIC` | `rwnx_msg_tx.c` | 内核 >= 5.8 使用 `in_task()` 选择 GFP 标志 |
+| 59 | `usb_submit_urb()` 进程上下文使用 `GFP_ATOMIC` | `aicwf_usb.c` | 5 个调用点改为 `GFP_KERNEL` |
+| 60 | `aic_load_fw` 缺少 `MODULE_SOFTDEP` | `aic_bluetooth_main.c` | 添加 `MODULE_SOFTDEP("post: aic8800_fdrv")` |
 
-**审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
+**审查结论：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
 - `rwnx_build_bcn()` 不存在 double-free（旧 head 已正确释放，新 head 正常保存）
 - `p2p_alive_timer_count > 2` **不是**死代码（2 秒无 P2P 活动即触发，符合 AIDEN workaround 意图）
@@ -543,5 +550,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `dcda01d` | **Batch 12c**：`request_firmware()` 路径未检查 `vmalloc()`（OOM 崩溃） |
 | `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
 | `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
+| `d964083` | **Batch 15**：cmd_malloc NULL deref、spin_unlock_bh 不匹配、TX CFM buffer 大小、rwnx_plat 泄露、msg_zalloc GFP 标志、usb_submit_urb GFP 标志、MODULE_SOFTDEP |
 
-**总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
+**总体结论：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

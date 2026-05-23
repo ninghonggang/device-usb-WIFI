@@ -266,5 +266,6 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `dcda01d` | **Batch 12c**：修复 `request_firmware()` 路径中未检查的 `vmalloc()`（OOM 崩溃） |
 | `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁修复、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
 | `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
+| `d964083` | **Batch 15**：cmd_malloc NULL deref、spin_unlock_bh 不匹配、TX CFM buffer 大小、rwnx_plat 泄露、msg_zalloc GFP 标志、usb_submit_urb GFP 标志、MODULE_SOFTDEP |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 | `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |
