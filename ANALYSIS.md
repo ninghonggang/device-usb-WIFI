@@ -501,6 +501,7 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 43 | debugfs `GFP_ATOMIC` | `rwnx_debugfs.c` (7 处) | `GFP_KERNEL` |
 | 44 | load_fw probe `GFP_ATOMIC` | `load_fw/aicwf_usb.c` | `GFP_KERNEL` |
 | 45 | `aicwf_tcp_ack.c` NULL deref | `aicwf_tcp_ack.c` | `kzalloc` 失败后返回 `NULL` |
+| 46 | `request_firmware()` 路径 `vmalloc` 未检查 | `rwnx_platform.c`, `aicbluetooth.c` | `vmalloc` 失败后释放 firmware 并返回 `-ENOMEM` |
 
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）

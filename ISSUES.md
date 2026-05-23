@@ -1,6 +1,6 @@
 # AIC8800 Driver — Issues and Risks
 
-> Audited: 2026-05-23 | Commit: `dd2603c` (batches 6–12b applied)
+> Audited: 2026-05-23 | Commit: `dcda01d` (batches 6–12c applied)
 
 ---
 
@@ -136,3 +136,4 @@ Mixes `down()` (semaphore API) and `mutex_unlock()` on the same fields. Since `C
 | 11 | `2bb0b40` | in_interrupt deprecation (15 sites), msleep blocking, GFP_ATOMIC→GFP_KERNEL |
 | 12a | `3075d41` | Remove in_atomic/in_softirq from debug prints |
 | 12b | `dd2603c` | load_fw GFP_ATOMIC→GFP_KERNEL, tcp_ack NULL deref fix |
+| 12c | `dcda01d` | Unchecked vmalloc() in request_firmware() paths (rwnx_platform.c + aicbluetooth.c) |
