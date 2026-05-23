@@ -713,7 +713,7 @@ static int aicwf_usb_init(struct aic_usb_dev *usb_dev)
     }
 
 
-    usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_ATOMIC);
+    usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_KERNEL);
     if (!usb_dev->msg_out_urb) {
         usb_err("usb_alloc_urb (msg out) failed\n");
         ret = ENOMEM;
