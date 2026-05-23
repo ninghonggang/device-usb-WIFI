@@ -1604,7 +1604,7 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
 
 #ifndef CONFIG_USE_USB_ZERO_PACKET
 	if((buf_len % 512) == 0){
-		printk("%s send zero package buf_len: %d\r\n", __func__, buf_len);
+		AICWFDBG(LOGDEBUG, "%s send zero package buf_len: %d\r\n", __func__, buf_len);
 		if(txhdr->sw_hdr->need_cfm){
 			buf[buf_len] = 0x00;
 			buf_len = buf_len + 1;
@@ -2275,6 +2275,16 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 
 out_free_bus:
     aicwf_bus_deinit(dev);
+    if (usb_dev->rx_priv) {
+        aicwf_rx_deinit(usb_dev->rx_priv);
+        usb_dev->rx_priv = NULL;
+    }
+#ifdef CONFIG_USB_TX_AGGR
+    if (usb_dev->tx_priv) {
+        aicwf_tx_deinit(usb_dev->tx_priv);
+        usb_dev->tx_priv = NULL;
+    }
+#endif
     kfree(bus_if);
 out_free_usb:
     aicwf_usb_deinit(usb_dev);
@@ -2295,7 +2305,8 @@ static void aicwf_usb_disconnect(struct usb_interface *intf)
 
 	if(g_rwnx_plat && g_rwnx_plat->wait_disconnect_cb == false){
 		atomic_set(&aicwf_deinit_atomic, 0);
-		down(&aicwf_deinit_sem);
+		if (down_timeout(&aicwf_deinit_sem, msecs_to_jiffies(2000)) != 0)
+			AICWFDBG(LOGERROR, "%s disconnect semaphore timeout\r\n", __func__);
 	}
 
     if (!usb_dev){
