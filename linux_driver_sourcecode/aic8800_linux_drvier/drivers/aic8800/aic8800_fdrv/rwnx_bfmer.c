@@ -29,10 +29,7 @@ int rwnx_bfmer_report_add(struct rwnx_hw *rwnx_hw, struct rwnx_sta *rwnx_sta,
     gfp_t flags;
     struct rwnx_bfmer_report *bfm_report ;
 
-    if (in_softirq())
-        flags = GFP_ATOMIC;
-    else
-        flags = GFP_KERNEL;
+    flags = GFP_KERNEL;
 
     /* Allocate a structure that will contain the beamforming report */
     bfm_report = kmalloc(sizeof(*bfm_report) + length, flags);

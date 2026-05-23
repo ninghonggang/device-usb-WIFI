@@ -183,7 +183,9 @@ module_param_string(saved_sdk_ver, saved_sdk_ver,64, 0660);
 
 int aic_bt_platform_init(struct aic_usb_dev *usbdev)
 {
-    rwnx_cmd_mgr_init(&usbdev->cmd_mgr);
+    if (rwnx_cmd_mgr_init(&usbdev->cmd_mgr)) {
+        return -ENOMEM;
+    }
     usbdev->cmd_mgr.usbdev = (void *)usbdev;
     return 0;
 

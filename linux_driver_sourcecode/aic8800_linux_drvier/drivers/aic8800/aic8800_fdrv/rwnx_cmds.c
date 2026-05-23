@@ -467,7 +467,7 @@ static void cmd_mgr_drain(struct rwnx_cmd_mgr *cmd_mgr)
     spin_unlock_bh(&cmd_mgr->lock);
 }
 
-void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
+int rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
 {
     RWNX_DBG(RWNX_FN_ENTRY_STR);
 
@@ -485,8 +485,9 @@ void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
     cmd_mgr->cmd_wq = create_singlethread_workqueue("cmd_wq");
     if (!cmd_mgr->cmd_wq) {
         txrx_err("insufficient memory to create cmd workqueue.\n");
-        return;
+        return -ENOMEM;
     }
+    return 0;
 }
 
 void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr)

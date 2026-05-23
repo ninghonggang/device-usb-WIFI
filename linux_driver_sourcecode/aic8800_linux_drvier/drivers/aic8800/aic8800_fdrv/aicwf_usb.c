@@ -1630,7 +1630,10 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
 		AICWFDBG(LOGERROR, "%s usb_align_data kmalloc fail\r\n", __func__);
 		ret = -ENOMEM;
 		if (usb_buf->skb) {
-			kfree((void *)usb_buf->skb);
+			if (need_cfm)
+				kfree((void *)usb_buf->skb);
+			else
+				dev_kfree_skb_any(usb_buf->skb);
 			usb_buf->skb = NULL;
 		}
 		aicwf_usb_tx_queue(usb_dev, &usb_dev->tx_free_list, usb_buf,
@@ -2284,16 +2287,6 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 
 out_free_bus:
     aicwf_bus_deinit(dev);
-    if (usb_dev->rx_priv) {
-        aicwf_rx_deinit(usb_dev->rx_priv);
-        usb_dev->rx_priv = NULL;
-    }
-#ifdef CONFIG_USB_TX_AGGR
-    if (usb_dev->tx_priv) {
-        aicwf_tx_deinit(usb_dev->tx_priv);
-        usb_dev->tx_priv = NULL;
-    }
-#endif
     kfree(bus_if);
 out_free_usb:
     aicwf_usb_deinit(usb_dev);

@@ -22,13 +22,18 @@ extern char aic_fw_path[200];
 
 int rwnx_init_aic(struct rwnx_hw *rwnx_hw)
 {
+    int ret = 0;
     RWNX_DBG(RWNX_FN_ENTRY_STR);
 #ifdef AICWF_SDIO_SUPPORT
 	aicwf_sdio_host_init(&(rwnx_hw->sdio_env), NULL, NULL, rwnx_hw);
 #else
 	aicwf_usb_host_init(&(rwnx_hw->usb_env), NULL, NULL, rwnx_hw);
 #endif
-    rwnx_cmd_mgr_init(rwnx_hw->cmd_mgr);
+    ret = rwnx_cmd_mgr_init(rwnx_hw->cmd_mgr);
+    if (ret) {
+        AICWFDBG(LOGERROR, "rwnx_cmd_mgr_init failed\n");
+        return ret;
+    }
 
 	testmode = get_testmode();
 	memset(aic_fw_path, 0, 200);

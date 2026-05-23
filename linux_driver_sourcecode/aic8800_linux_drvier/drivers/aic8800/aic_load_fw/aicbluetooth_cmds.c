@@ -203,7 +203,7 @@ static void cmd_mgr_drain(struct rwnx_cmd_mgr *cmd_mgr)
     spin_unlock_bh(&cmd_mgr->lock);
 }
 
-void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
+int rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
 {
     cmd_mgr->max_queue_sz = RWNX_CMD_MAX_QUEUED;
     INIT_LIST_HEAD(&cmd_mgr->cmds);
@@ -221,9 +221,10 @@ void rwnx_cmd_mgr_init(struct rwnx_cmd_mgr *cmd_mgr)
     cmd_mgr->cmd_wq = create_singlethread_workqueue("cmd_wq");
     if (!cmd_mgr->cmd_wq) {
         txrx_err("insufficient memory to create cmd workqueue.\n");
-        return;
+        return -ENOMEM;
     }
     #endif
+    return 0;
 }
 
 void rwnx_cmd_mgr_deinit(struct rwnx_cmd_mgr *cmd_mgr)
@@ -272,10 +273,7 @@ static inline void *rwnx_msg_zalloc(lmac_msg_id_t const id,
     struct lmac_msg *msg;
     gfp_t flags;
 
-    if (in_softirq())
-        flags = GFP_ATOMIC;
-    else
-        flags = GFP_KERNEL;
+    flags = GFP_KERNEL;
 
     msg = (struct lmac_msg *)kzalloc(sizeof(struct lmac_msg) + param_len,
                                      flags);

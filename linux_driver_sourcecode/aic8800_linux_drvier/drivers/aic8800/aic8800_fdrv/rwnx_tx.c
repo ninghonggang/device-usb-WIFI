@@ -1140,7 +1140,7 @@ int aic_br_client_tx(struct rwnx_vif *vif, struct sk_buff **pskb)
 						*((unsigned short *)(skb->data + MACADDRLEN * 2 + 2)) = vlan_hdr;
 					}
 
-					newskb = skb_copy(skb, in_interrupt() ? GFP_ATOMIC : GFP_KERNEL);
+					newskb = skb_copy(skb, GFP_KERNEL);
 					if (newskb == NULL) {
 						/* priv->ext_stats.tx_drops++; */
 						printk("TX DROP: skb_copy fail!\n");
