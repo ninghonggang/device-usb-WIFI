@@ -123,14 +123,14 @@ struct aicwf_tx_priv {
     uint cmd_len;
     bool cmd_txstate;
     bool cmd_tx_succ;
-    struct semaphore cmd_txsema;
+    struct mutex cmd_txsema;
     wait_queue_head_t cmd_txdone_wait;
     //for data tx
     atomic_t tx_pktcnt;
 
     struct frame_queue txq;
     spinlock_t txqlock;
-    struct semaphore txctl_sema;
+    struct mutex txctl_sema;
 #endif
 #ifdef AICWF_USB_SUPPORT
     struct aic_usb_dev *usbdev;

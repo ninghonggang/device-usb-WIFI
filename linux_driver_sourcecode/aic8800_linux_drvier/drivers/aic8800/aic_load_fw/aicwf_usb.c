@@ -1752,6 +1752,9 @@ static struct usb_device_id aicwf_usb_id_table[] = {
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8801)},
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8800D80)},
     {USB_DEVICE(USB_VENDOR_ID_AIC, USB_DEVICE_ID_AIC_8800D81)},
+    {USB_DEVICE(USB_VENDOR_ID_AIC, 0x88DC)},   /* AIC8800DC bootloader */
+    {USB_DEVICE(USB_VENDOR_ID_AIC, 0x88DD)},   /* AIC8800DW bootloader */
+    {USB_DEVICE(USB_VENDOR_ID_AIC, 0x8D83)},   /* AIC8800D83 bootloader */
     {}
 };
 

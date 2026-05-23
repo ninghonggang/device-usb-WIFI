@@ -942,7 +942,7 @@ bool rwnx_txq_take_mu_lock(struct rwnx_hw *rwnx_hw)
     bool res = false;
 #ifdef CONFIG_RWNX_MUMIMO_TX
     if (rwnx_hw->mod_params->mutx)
-        res = (down_trylock(&rwnx_hw->mu.lock) == 0);
+        res = (mutex_trylock(&rwnx_hw->mu.lock) == 0);
 #endif /* CONFIG_RWNX_MUMIMO_TX */
     return res;
 }
@@ -951,7 +951,7 @@ static inline
 void rwnx_txq_release_mu_lock(struct rwnx_hw *rwnx_hw)
 {
 #ifdef CONFIG_RWNX_MUMIMO_TX
-    up(&rwnx_hw->mu.lock);
+    mutex_unlock(&rwnx_hw->mu.lock);
 #endif /* CONFIG_RWNX_MUMIMO_TX */
 }
 

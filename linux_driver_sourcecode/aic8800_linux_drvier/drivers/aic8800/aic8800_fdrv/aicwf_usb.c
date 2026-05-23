@@ -290,16 +290,18 @@ static void aicwf_usb_rx_complete(struct urb *urb)
             if(urb->status < 0){
                 AICWFDBG(LOGDEBUG, "%s urb->status:%d \r\n", __func__, urb->status);
     
-                if(g_rwnx_plat->wait_disconnect_cb == false){
-                    g_rwnx_plat->wait_disconnect_cb = true;
-                    if(atomic_read(&aicwf_deinit_atomic) > 0){
-                        atomic_set(&aicwf_deinit_atomic, 0);
-                        if (down_trylock(&aicwf_deinit_sem) == 0)
-                            AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
-                        else
-                            AICWFDBG(LOGINFO, "%s disconnect semaphore busy, skipping\r\n", __func__);
-                    }else{
-                        g_rwnx_plat->wait_disconnect_cb = false;
+                if(g_rwnx_plat){
+                    if(g_rwnx_plat->wait_disconnect_cb == false){
+                        g_rwnx_plat->wait_disconnect_cb = true;
+                        if(atomic_read(&aicwf_deinit_atomic) > 0){
+                            atomic_set(&aicwf_deinit_atomic, 0);
+                            if (down_trylock(&aicwf_deinit_sem) == 0)
+                                AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
+                            else
+                                AICWFDBG(LOGINFO, "%s disconnect semaphore busy, skipping\r\n", __func__);
+                        }else{
+                            g_rwnx_plat->wait_disconnect_cb = false;
+                        }
                     }
                 }
     
@@ -2495,7 +2497,9 @@ void aicwf_usb_exit(void)
     usb_deregister(&aicwf_usbdrvr);
 	//mdelay(500);
 	if(g_rwnx_plat){
-    	kfree(g_rwnx_plat);
+		struct rwnx_plat *plat = g_rwnx_plat;
+		g_rwnx_plat = NULL;
+    	kfree(plat);
 	}
 	
 	AICWFDBG(LOGINFO, "%s exit\r\n", __func__);

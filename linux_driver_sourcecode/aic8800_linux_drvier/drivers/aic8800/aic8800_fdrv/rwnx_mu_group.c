@@ -50,7 +50,7 @@ void rwnx_mu_group_sta_del(struct rwnx_hw *rwnx_hw, struct rwnx_sta *sta)
     bool lock_taken;
     u64 map;
 
-    lock_taken = (down_interruptible(&mu->lock) == 0);
+    lock_taken = (mutex_lock_interruptible(&mu->lock) == 0);
 
     group_sta_for_each(sta, group_id, map) {
         struct rwnx_mu_group *group = rwnx_mu_group_from_id(mu, group_id);
@@ -95,7 +95,7 @@ void rwnx_mu_group_sta_del(struct rwnx_hw *rwnx_hw, struct rwnx_sta *sta)
         list_del(&sta->group_info.update);
 
     if (lock_taken)
-        up(&mu->lock);
+        mutex_unlock(&mu->lock);
 }
 
 /**
@@ -422,7 +422,7 @@ void rwnx_mu_group_work(struct work_struct *ws)
              "In group formation work, but mutx disabled"))
         return;
 
-    if (down_interruptible(&mu->lock) != 0)
+    if (mutex_lock_interruptible(&mu->lock) != 0)
         return;
 
     mu->update_count++;
@@ -446,7 +446,7 @@ void rwnx_mu_group_work(struct work_struct *ws)
 
     mu->next_group_select = jiffies;
     rwnx_mu_group_sta_select(rwnx_hw);
-    up(&mu->lock);
+    mutex_unlock(&mu->lock);
 
     return;
 }
@@ -481,7 +481,7 @@ void rwnx_mu_group_init(struct rwnx_hw *rwnx_hw)
     mu->group_cnt = 0;
     mu->next_group_select = jiffies;
     INIT_DELAYED_WORK(&mu->group_work, rwnx_mu_group_work);
-    sema_init(&mu->lock, 1);
+    mutex_init(&mu->lock);
 }
 
 /**

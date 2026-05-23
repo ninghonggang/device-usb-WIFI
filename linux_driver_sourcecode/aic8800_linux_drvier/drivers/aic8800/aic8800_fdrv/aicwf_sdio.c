@@ -218,11 +218,11 @@ static int aicwf_sdio_suspend(struct device *dev)
     }
 
     while (sdiodev->state == SDIO_ACTIVE_ST) {
-    if (down_interruptible(&sdiodev->tx_priv->txctl_sema)){
+    if (mutex_lock_interruptible(&sdiodev->tx_priv->txctl_sema)){
         continue;
 	}
         aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
-        up(&sdiodev->tx_priv->txctl_sema);
+        mutex_unlock(&sdiodev->tx_priv->txctl_sema);
         break;
     }
 
@@ -360,10 +360,10 @@ int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
         int write_retry = 20;
 
     if (sdiodev->state == SDIO_SLEEP_ST) {
-        down(&sdiodev->pwrctl_wakeup_sema);
+        mutex_lock(&sdiodev->pwrctl_wakeup_sema);
         if (sdiodev->rwnx_hw->vif_started) {
             if(sdiodev->state == SDIO_ACTIVE_ST) {
-                up(&sdiodev->pwrctl_wakeup_sema);
+                mutex_unlock(&sdiodev->pwrctl_wakeup_sema);
                 return 0;
             }
             sdio_dbg("w\n");
@@ -394,7 +394,7 @@ int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
 
         sdiodev->state = SDIO_ACTIVE_ST;
         aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
-        up(&sdiodev->pwrctl_wakeup_sema);
+        mutex_unlock(&sdiodev->pwrctl_wakeup_sema);
     }
     return ret;
 }
@@ -436,7 +436,7 @@ int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
     sdio_info("sleep: %d, %d\n", sdiodev->state, scanning);
     if (sdiodev->state == SDIO_ACTIVE_ST  && !scanning && !rwnx_hw->is_p2p_alive \
                 && !rwnx_hw->is_p2p_connected && dhcped) {
-        down(&sdiodev->pwrctl_wakeup_sema);
+        mutex_lock(&sdiodev->pwrctl_wakeup_sema);
         if (rwnx_hw->vif_started) {
             sdio_dbg("s\n");
             ret = aicwf_sdio_writeb(sdiodev, SDIOWIFI_SLEEP_REG, 0x10);
@@ -445,7 +445,7 @@ int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
         }
         sdiodev->state = SDIO_SLEEP_ST;
         aicwf_sdio_pwrctl_timer(sdiodev, 0);
-        up(&sdiodev->pwrctl_wakeup_sema);
+        mutex_unlock(&sdiodev->pwrctl_wakeup_sema);
     }
     else{
         aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
@@ -539,13 +539,13 @@ static void aicwf_sdio_bus_stop(struct device *dev)
     sdio_dbg("%s:pwrctl stopped\n",__func__);
 
     bus_if->state = BUS_DOWN_ST;
-    ret = down_interruptible(&sdiodev->tx_priv->txctl_sema);
+    ret = mutex_lock_interruptible(&sdiodev->tx_priv->txctl_sema);
     if (ret)
-       sdio_err("down txctl_sema fail\n");
+       sdio_err("mutex_lock txctl_sema fail\n");
 
     aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
     if (!ret)
-        up(&sdiodev->tx_priv->txctl_sema);
+        mutex_unlock(&sdiodev->tx_priv->txctl_sema);
     aicwf_frame_queue_flush(&sdiodev->tx_priv->txq);
     sdio_dbg("exit %s\n",__func__);
 }
@@ -618,7 +618,7 @@ static int aicwf_sdio_tx_msg(struct aic_sdio_dev *sdiodev)
 		}
 	} else {
 		sdio_err("tx msg fc retry fail\n");
-		up(&sdiodev->tx_priv->cmd_txsema);
+		mutex_unlock(&sdiodev->tx_priv->cmd_txsema);
 		return -1;
 	}
 
@@ -628,7 +628,7 @@ static int aicwf_sdio_tx_msg(struct aic_sdio_dev *sdiodev)
     else
         sdiodev->tx_priv->cmd_tx_succ= false;
 
-    up(&sdiodev->tx_priv->cmd_txsema);
+    mutex_unlock(&sdiodev->tx_priv->cmd_txsema);
 
     return err;
 }
@@ -647,33 +647,33 @@ static void aicwf_sdio_tx_process(struct aic_sdio_dev *sdiodev)
     //config
     sdio_info("send cmd\n");
     if (sdiodev->tx_priv->cmd_txstate) {
-        if (down_interruptible(&sdiodev->tx_priv->txctl_sema)) {
-            txrx_err("txctl down bus->txctl_sema fail\n");
+        if (mutex_lock_interruptible(&sdiodev->tx_priv->txctl_sema)) {
+            txrx_err("txctl mutex_lock bus->txctl_sema fail\n");
             return;
         }
         if (sdiodev->state != SDIO_ACTIVE_ST) {
             txrx_err("state err\n");
-            up(&sdiodev->tx_priv->txctl_sema);
-            txrx_err("txctl up bus->txctl_sema fail\n");
+            mutex_unlock(&sdiodev->tx_priv->txctl_sema);
+            txrx_err("txctl mutex_unlock bus->txctl_sema fail\n");
             return;
         }
 
         err = aicwf_sdio_tx_msg(sdiodev);
-        up(&sdiodev->tx_priv->txctl_sema);
+        mutex_unlock(&sdiodev->tx_priv->txctl_sema);
         if (waitqueue_active(&sdiodev->tx_priv->cmd_txdone_wait))
             wake_up(&sdiodev->tx_priv->cmd_txdone_wait);
     }
 
     //data
     sdio_info("send data\n");
-    if (down_interruptible(&sdiodev->tx_priv->txctl_sema)) {
-        txrx_err("txdata down bus->txctl_sema\n");
+    if (mutex_lock_interruptible(&sdiodev->tx_priv->txctl_sema)) {
+        txrx_err("txdata mutex_lock bus->txctl_sema\n");
         return;
     }
 
     if (sdiodev->state != SDIO_ACTIVE_ST) {
         txrx_err("sdio state err\n");
-        up(&sdiodev->tx_priv->txctl_sema);
+        mutex_unlock(&sdiodev->tx_priv->txctl_sema);
         return;
     }
 
@@ -723,12 +723,12 @@ static int aicwf_sdio_bus_txmsg(struct device *dev, u8 *msg, uint msglen)
     struct aicwf_bus *bus_if = dev_get_drvdata(dev);
     struct aic_sdio_dev *sdiodev = bus_if->bus_priv.sdio;
 
-    down(&sdiodev->tx_priv->cmd_txsema);
+    mutex_lock(&sdiodev->tx_priv->cmd_txsema);
     sdiodev->tx_priv->cmd_txstate = true;
     sdiodev->tx_priv->cmd_tx_succ = false;
     sdiodev->tx_priv->cmd_buf = msg;
     sdiodev->tx_priv->cmd_len = msglen;
-    up(&sdiodev->tx_priv->cmd_txsema);
+    mutex_unlock(&sdiodev->tx_priv->cmd_txsema);
 
     if (bus_if->state != BUS_UP_ST) {
         sdio_err("bus has stop\n");
@@ -1185,7 +1185,7 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
     struct aicwf_tx_priv *tx_priv;
 
     spin_lock_init(&sdiodev->pwrctl_lock);
-    sema_init(&sdiodev->pwrctl_wakeup_sema, 1);
+    mutex_init(&sdiodev->pwrctl_wakeup_sema);
 
     bus_if = sdiodev->bus_if;
     bus_if->dev = sdiodev->dev;
@@ -1209,8 +1209,8 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
     sdiodev->tx_priv = tx_priv;
     aicwf_frame_queue_init(&tx_priv->txq, 8, TXQLEN);
     spin_lock_init(&tx_priv->txqlock);
-    sema_init(&tx_priv->txctl_sema,1);
-    sema_init(&tx_priv->cmd_txsema, 1);
+    mutex_init(&tx_priv->txctl_sema);
+    mutex_init(&tx_priv->cmd_txsema);
     init_waitqueue_head(&tx_priv->cmd_txdone_wait);
     atomic_set(&tx_priv->tx_pktcnt, 0);
 

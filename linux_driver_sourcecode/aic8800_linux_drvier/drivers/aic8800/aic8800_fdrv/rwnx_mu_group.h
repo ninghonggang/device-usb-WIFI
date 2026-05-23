@@ -80,7 +80,7 @@ struct rwnx_mu_info {
     struct rwnx_mu_group groups[NX_MU_GROUP_MAX];
     struct delayed_work group_work;
     u16 update_count;
-    struct semaphore lock;
+    struct mutex lock;
     unsigned long next_group_select;
     u8 group_cnt;
 };

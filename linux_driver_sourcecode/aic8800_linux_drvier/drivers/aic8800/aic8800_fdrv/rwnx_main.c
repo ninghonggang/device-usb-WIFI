@@ -518,6 +518,11 @@ static const int rwnx_hwq2uapsd[NL80211_NUM_ACS] = {
 
 extern uint8_t scanning;
 extern uint8_t p2p_working;
+/* aicwf_deinit_sem stays a semaphore (not mutex) because it needs
+ * down_trylock() in URB completion (interrupt context) AND
+ * down_timeout() in disconnect/exit paths. mutex_lock_timeout()
+ * does not exist in the kernel API.
+ */
 struct semaphore aicwf_deinit_sem;
 atomic_t aicwf_deinit_atomic;
 

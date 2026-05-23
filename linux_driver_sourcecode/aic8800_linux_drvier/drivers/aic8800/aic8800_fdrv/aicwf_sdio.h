@@ -66,7 +66,7 @@ struct aic_sdio_dev {
     struct completion pwrctrl_trgg;
     struct task_struct *pwrctl_tsk;
     spinlock_t pwrctl_lock;
-    struct semaphore pwrctl_wakeup_sema;
+    struct mutex pwrctl_wakeup_sema;
 };
 int aicwf_sdio_writeb(struct aic_sdio_dev *sdiodev, uint regaddr, u8 val);
 void aicwf_sdio_hal_irqhandler(struct sdio_func *func);
