@@ -462,7 +462,7 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 9 | `print_data[100]` 栈溢出 | `rwnx_main.c` | 扩容到 256 字节 + 有界 `snprintf` |
 | 10 | `kzalloc(..., GFP_ATOMIC)` in probe | `aicwf_usb.c` (两处) | 改为 `GFP_KERNEL` |
 
-**后续批次修复**（batch 2 ~ batch 8）在此基础上又修复了以下问题：
+**后续批次修复**（batch 2 ~ batch 12）在此基础上又修复了以下问题：
 
 | # | 问题 | 文件 | 修复 |
 |---|------|------|------|
@@ -491,6 +491,14 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 33 | `msleep(2000)` 阻塞 debugfs | `rwnx_main.c` | `msleep_interruptible(2000)` |
 | 34 | `request_irq` NULL `dev_id` | `rwnx_platform.c` | 传递 `rwnx_hw` 指针 |
 | 35 | `tx_post_list`/`msg_rx_free_list` 泄露 | `aicwf_usb.c` deinit | 添加显式释放 |
+| 36 | `filp_open`/`kernel_read` 固件加载 | `rwnx_platform.c`, `aicbluetooth.c` | 启用 `request_firmware()` 路径 |
+| 37 | `get_fs`/`set_fs` 移除 | `aicwf_compat_8800dc.c` | 版本守卫 < 4.14 |
+| 38 | semaphore→mutex (4/5) | `aicwf_sdio.c/h`, `rwnx_mu_group.c/h` | `struct mutex` + lockdep |
+| 39 | USB ID 表缺失 | `load_fw/aicwf_usb.c` | 添加 DC/DW/D83 bootloader ID |
+| 40 | `g_rwnx_plat` 竞争/UAF | `aicwf_usb.c` | NULL guard + 先置空再 kfree |
+| 41 | `in_interrupt()` 弃用 | 11 个文件 | 上下文适配 GFP 标志 |
+| 42 | `msleep` 阻塞卸载 | `aicwf_usb.c`, `aic_txrxif.c` | `msleep_interruptible` |
+| 43 | debugfs `GFP_ATOMIC` | `rwnx_debugfs.c` (7 处) | `GFP_KERNEL` |
 
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
@@ -520,5 +528,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `9b5193c` | **Batch 10**：semaphore→mutex（4/5）、load_fw USB ID 表补全、`g_rwnx_plat` 竞争/UAF 修复 |
 | `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
+| `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |
 
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

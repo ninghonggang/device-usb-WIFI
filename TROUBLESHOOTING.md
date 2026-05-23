@@ -195,6 +195,7 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | `in_interrupt()` 弃用警告 | 大量调用点替换为上下文适配的 GFP 标志 | `2bb0b40` |
 | 模块卸载阻塞 | `msleep` → `msleep_interruptible` | `2bb0b40` |
 | debugfs 内存分配限制 | 7 处 `GFP_ATOMIC` → `GFP_KERNEL` | `2bb0b40` |
+| debug print 清理 | 移除剩余 `in_atomic`/`in_softirq` 调试输出 | `3075d41` |
 
 ---
 
