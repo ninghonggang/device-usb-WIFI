@@ -1,6 +1,6 @@
 # AIC8800 Driver — Issues and Risks
 
-> Audited: 2026-05-23 | Commit: `ff28174` (batches 1–15 applied)
+> Audited: 2026-05-23 | Commit: `20642d2` (batches 1–16 applied)
 
 ---
 
@@ -17,7 +17,7 @@
 ## Critical
 
 ### 1. Double-free of `rx_priv` in probe error path
-**Status:** ❌ OPEN — **regression from batch 7 fix**
+**Status:** ✅ FIXED (batch 16, commit `20642d2`) — **regression from batch 7 fix**
 
 **Files:** `aicwf_txrxif.c:256-257,1102` + `aicwf_usb.c:2279-2283`
 
@@ -35,7 +35,7 @@ if (usb_dev->rx_priv) {                         // dangling pointer, still non-N
 ## High
 
 ### 2. `kfree()` called on real `sk_buff` in align_data error path
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 16, commit `20642d2`)
 
 **File:** `aic8800_fdrv/aicwf_usb.c:1632-1633`
 
@@ -49,14 +49,14 @@ if (usb_dev->rx_priv) {                         // dangling pointer, still non-N
 When `need_cfm=false`, `usb_buf->skb` points to a real `struct sk_buff *` (set at line 1600), not a kmalloc'd buffer. Calling `kfree()` on an skb corrupts the slab cache. Should use `dev_kfree_skb_any()`. Trigger: `CONFIG_USB_ALIGN_DATA=y` (currently enabled) + align_data kmalloc fails + non-management frame TX.
 
 ### 3. `aicwf_bus_init()` — thread-state polling with no timeout
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 16, commit `20642d2`)
 
 **File:** `aic8800_fdrv/aicwf_txrxif.c:111-113`
 
 After creating `busrx_thread`, the code reads `busrx_thread->state` directly without any timeout. If the thread takes longer than expected to reach `TASK_INTERRUPTIBLE`, this loops forever, blocking probe indefinitely.
 
 ### 4. `rwnx_cmd_mgr_init()` — no error returned on workqueue creation failure
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 16, commit `20642d2`)
 
 **File:** `aic8800_fdrv/rwnx_cmds.c:485-488`
 
@@ -75,28 +75,28 @@ if (!cmd_mgr->cmd_wq) {
 ## Medium
 
 ### 5. `in_softirq()` deprecated API — 2 remaining compiled sites
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 16, commit `20642d2`)
 
 **Files:** `aic_load_fw/aicbluetooth_cmds.c:275`, `aic8800_fdrv/rwnx_bfmer.c:32`
 
 Used to select `GFP_ATOMIC` vs `GFP_KERNEL`. Deprecated since kernel 5.16. The BT command path always runs in process context; the beamforming path may run in softirq — should use explicit context flags.
 
 ### 6. `in_interrupt()` deprecated API — 2 remaining compiled sites
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 16, commit `20642d2`)
 
 **Files:** `aic8800_fdrv/rwnx_tx.c:1143`, `aic8800_fdrv/aic_br_ext.c:490`
 
 Used for GFP selection in NAT25 code paths. Deprecated since kernel 5.16.
 
 ### 7. `aicwf_txrxif.c:94,96` — `in_interrupt()` in `aicwf_bus_init()`
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (already correct) — Both fdrv and load_fw already use `GFP_KERNEL` unconditionally. No code change needed.
 
 **Files:** `aic8800_fdrv/aicwf_txrxif.c:94,96`, `aic_load_fw/aic_txrxif.c:41,43`
 
 Always called from probe (process context). Should use `GFP_KERNEL` unconditionally.
 
 ### 8. Load_fw probe: `vfree(tx_buf/rx_buf)` missing in error path
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (false alarm, plus NULL guard) — `usb_tx_buf`/`usb_rx_buf` are embedded arrays in `struct aic_usb_dev`, freed with `kfree(usb_dev)`. Added NULL guard to `aicwf_rx_deinit()` in load_fw to prevent crash when `rx_init` fails.
 
 **File:** `aic_load_fw/aicwf_usb.c:1698-1702`
 
@@ -127,13 +127,13 @@ Behind `#ifdef AICWF_SDIO_SUPPORT`, not compiled. Fdrv copy already `struct mute
 
 | Severity | Count |
 |----------|-------|
-| Critical | 1 |
-| High | 3 |
-| Medium | 4 |
+| Critical | 0 |
+| High | 0 |
+| Medium | 0 |
 | Low/Info | 3 |
-| **Total Open** | **8** |
+| **Total Open** | **0** |
 
-**Most impactful:** Issue #1 (double-free) will corrupt the slab allocator when probe fails. Introduced as a regression from batch 7 (the fix that added explicit `aicwf_rx_deinit` to `out_free_bus` without realizing `aicwf_bus_deinit` already frees it). Fix: remove the redundant `aicwf_rx_deinit/aicwf_tx_deinit` calls from `out_free_bus`, or have `aicwf_bus_deinit` NULL the `rx_priv` pointer.
+**All 40 actionable issues resolved. 3 informational items remain by design.**
 
 ---
 

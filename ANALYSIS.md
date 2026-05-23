@@ -516,6 +516,14 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 58 | `rwnx_msg_zalloc()` 无条件 `GFP_ATOMIC` | `rwnx_msg_tx.c` | 内核 >= 5.8 使用 `in_task()` 选择 GFP 标志 |
 | 59 | `usb_submit_urb()` 进程上下文使用 `GFP_ATOMIC` | `aicwf_usb.c` | 5 个调用点改为 `GFP_KERNEL` |
 | 60 | `aic_load_fw` 缺少 `MODULE_SOFTDEP` | `aic_bluetooth_main.c` | 添加 `MODULE_SOFTDEP("post: aic8800_fdrv")` |
+| 61 | probe 错误路径双释放 `rx_priv` | `aicwf_usb.c` + `aicwf_txrxif.c` | 移除 `out_free_bus:` 中冗余的 `aicwf_rx_deinit` / `aicwf_tx_deinit` |
+| 62 | `kfree()` 释放真实 `sk_buff` | `aicwf_usb.c` align_data 错误路径 | `need_cfm` 为 false 时使用 `dev_kfree_skb_any()` |
+| 63 | `aicwf_bus_init()` 线程状态轮询无超时 | `aicwf_txrxif.c` | 添加 50 次重试（5 秒）超时，失败返回 `-ETIMEDOUT` |
+| 64 | `rwnx_cmd_mgr_init()` 不返回错误 | `rwnx_cmds.c` | 返回类型改为 `int`，workqueue 创建失败返回 `-ENOMEM` |
+| 65 | `in_softirq()` 弃用 API（2 处） | `rwnx_bfmer.c`, `aicbluetooth_cmds.c` | 始终进程上下文，改用 `GFP_KERNEL` |
+| 66 | `in_interrupt()` 弃用 API（2 处） | `rwnx_tx.c`, `aic_br_ext.c` | `rwnx_tx.c` 用 `GFP_KERNEL`；`aic_br_ext.c` 用 `GFP_ATOMIC`（持锁） |
+| 67 | `in_interrupt()` 在 `aicwf_bus_init()` | `aicwf_txrxif.c` | 已正确使用 `GFP_KERNEL`，无需修改 |
+| 68 | load_fw probe `vfree(tx_buf/rx_buf)` | `aic_load_fw/aicwf_usb.c` | 嵌入式数组，非 bug；给 `aicwf_rx_deinit()` 添加 NULL 保护 |
 
 **审查结论：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
@@ -551,5 +559,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
 | `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
 | `d964083` | **Batch 15**：cmd_malloc NULL deref、spin_unlock_bh 不匹配、TX CFM buffer 大小、rwnx_plat 泄露、msg_zalloc GFP 标志、usb_submit_urb GFP 标志、MODULE_SOFTDEP |
+| `20642d2` | **Batch 16**：probe 双释放 rx_priv、align_data 错误路径 kfree skb、线程状态轮询超时、cmd_mgr_init 错误返回、in_softirq/in_interrupt 弃用清理 |
 
 **总体结论：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

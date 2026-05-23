@@ -213,6 +213,11 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | msg_zalloc 原子分配 | 无条件 `GFP_ATOMIC` 浪费原子内存池 | `d964083` |
 | usb_submit_urb 原子标志 | 进程上下文错误使用 `GFP_ATOMIC` | `d964083` |
 | MODULE_SOFTDEP 缺失 | `aic_load_fw` 缺少对 `aic8800_fdrv` 的 softdep | `d964083` |
+| probe 双释放 rx_priv | `aicwf_bus_deinit()` 和 `out_free_bus:` 都释放 `rx_priv` | `20642d2` |
+| align_data kfree skb | `need_cfm=false` 时用 `kfree()` 释放真实 sk_buff | `20642d2` |
+| 线程轮询无超时 | `aicwf_bus_init()` 无限循环等待线程状态 | `20642d2` |
+| cmd_mgr_init 不返回错误 | workqueue 创建失败不通知调用者 | `20642d2` |
+| in_softirq/in_interrupt 弃用 | 4 个编译站点使用已弃用的上下文检测 API | `20642d2` |
 
 ---
 
