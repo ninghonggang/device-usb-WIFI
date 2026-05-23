@@ -1,7 +1,7 @@
 # AIC8800 Driver — Issues and Risks
 
 > Audited: 2026-05-23 | Last updated: 2026-05-23
-> Batches 9–12 applied on top of commit `a1d15a6` + batch 6–8 fixes
+> Base commit: `a1d15a6` | Fix batches 6–12a applied
 
 ---
 
@@ -9,156 +9,108 @@
 
 | Status | Meaning |
 |--------|---------|
-| ✅ **FIXED** | Resolved in code, compile-tested on kernel 7.0.4 |
-| ⚠️ **PARTIAL** | Mitigated but underlying pattern remains |
-| 📝 **INFO** | Documented behavior, not a bug |
-| ❌ **OPEN** | Still needs attention |
+| ✅ **FIXED** | Resolved, compile-tested on kernel 7.0.4 |
+| 📝 **INFO** | Intentional design choice or dead code, not a bug |
+| ❌ **OPEN** | Active issue needing attention |
 
 ---
 
 ## Critical
 
-### 1. `filp_open()` / `kernel_read()` — banned kernel API in firmware loading path
-**Status:** ✅ FIXED (batch 9, commit `cfab1b6`)
-
-`CONFIG_USE_FW_REQUEST` was `= n`; enabled `= y` in both Makefiles. The `request_firmware()` path already existed but lacked the `aic_fw_path` subdirectory prefix. Fixed by prepending the relative path (stripping `/lib/firmware/` if present) before calling `request_firmware()`. `is_file_exist()` rewritten to use `request_firmware()` probe instead of `filp_open`.
-
-The DPD write path (`aicwf_compat_8800dc.c`) still uses `filp_open()` for writing calibration results — this is intentional since `request_firmware` is read-only. `get_fs/set_fs` removed from the write path on kernels >= 4.14 where `kernel_write()` accepts kernel pointers natively.
-
-### 2. `get_fs()` / `set_fs(KERNEL_DS)` — removed from kernel API
-**Status:** ✅ FIXED (batch 9, commit `cfab1b6`)
-
-Wrapped `get_fs()/set_fs()` in `#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)`. On 4.14+, `kernel_write()` handles kernel-space pointers without `set_fs()`.
-
-### 3. `MODULE_IMPORT_NS(VFS_internal...)` — non-existent namespace
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
-
-Wrapped in `#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) && < KERNEL_VERSION(7, 0, 0)` in both `rwnx_main.c` and `aic_bluetooth_main.c`.
-
-### 4. Zero-length URB with NULL buffer in load_fw bus_txdata
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
-
-`aicwf_usb_bus_txdata()` now returns `-EIO` when `buf` is `NULL`.
-
-### 5. Bus stop doesn't cancel in-flight URBs before deinit
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
-
-Uncommented `aicwf_usb_cancel_all_urbs()` in `aicwf_usb_bus_stop()`.
+*None.* All previously reported critical issues are resolved.
 
 ---
 
 ## High
 
-### 6. `struct semaphore` used as binary mutex — 6 instances
-**Status:** ✅ FIXED (batch 10, commit `9b5193c`)
+### 1. `filp_open()` in DPD calibration write path
+**Status:** 📝 INFO
 
-- `pwrctl_wakeup_sema` → `struct mutex` (SDIO power control)
-- `txctl_sema` → `struct mutex` (SDIO TX control)
-- `cmd_txsema` → `struct mutex` (SDIO command TX)
-- `mu->lock` → `struct mutex` (MU group locking)
+**File:** `aic8800_fdrv/aicwf_compat_8800dc.c:2598`
 
-`aicwf_deinit_sem` **kept as semaphore** with explanatory comment — it legitimately needs both `down_trylock()` in URB completion (interrupt context) and `down_timeout()` in disconnect/exit paths. No `mutex_lock_timeout()` exists in the kernel API.
+Uses `filp_open(path, O_RDWR | O_CREAT, 0644)` to save DPD calibration results to disk. `request_firmware()` is read-only, so a kernel file write is inherently required for calibration persistence. `get_fs()/set_fs()` calls are already guarded by `#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)` and are not compiled on kernel 7.0.4.
 
-### 7. `send_sig(SIGTERM)` — deprecated signal-based thread control
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
+Note: `filp_open()` is also present in `rwnx_platform.c:382,588` and `aicbluetooth.c:305`, but these are behind `#ifndef CONFIG_USE_FW_REQUEST` which is not compiled (both Makefiles now have `CONFIG_USE_FW_REQUEST = y`).
 
-Replaced with `kthread_stop()` only in `aic_txrxif.c` and `load_fw/aicwf_usb.c`.
+### 2. `aicwf_deinit_sem` remains as `struct semaphore`
+**Status:** 📝 INFO
 
-### 8. USB device ID table mismatch between modules
-**Status:** ✅ FIXED (batch 10, commit `9b5193c`)
+**File:** `rwnx_main.c:526`
 
-Added AIC bootloader PIDs to `load_fw` ID table: `0x88DC` (DC), `0x88DD` (DW), `0x8D83` (D83). TP-Link `2357:014e` **not** added — it is the Wi-Fi mode PID, not bootloader mode. TP-Link bootloader is `0xA69C:0x8D80` which was already in the table.
+Kept intentionally. It needs both `down_trylock()` (called from USB URB completion in softirq context — cannot sleep) and `down_timeout()` (called from process context with timeout). No `mutex_trylock_timeout()` API exists in the kernel. The semaphore usage here is correct and justified.
 
-### 9. `in_interrupt()` / `in_atomic()` / `in_softirq()` — deprecated kernel 5.16+
-**Status:** ✅ FIXED (batch 11 + 12a, commits `2bb0b40` + `3075d41`)
+### 3. `in_interrupt()` / `in_softirq()` — 5 remaining sites
+**Status:** 📝 INFO
 
-**Replaced with unconditional `GFP_KERNEL` in proven process-context paths:**
-- `aicwf_usb.c` tx_buf_init, bus_init (both modules), vendor cmd handler, fw_dump helper, debugfs reads
-- `rwnx_rx.c`: replaced `if (in_interrupt()) netif_rx() else netif_rx_ni()` with unconditional `netif_rx_ni()`
-- `rwnx_msg_tx.c`: removed `in_softirq/in_atomic` from debug prints; replaced `mdelay(10)` busy-wait with `msleep_interruptible(50)`
+Intentionally kept in paths that may legitimately run in softirq context:
 
-**Intentionally kept `GFP_ATOMIC` in potentially atomic paths:**
-- `aicwf_usb_submit_rx_urb()` — may be called from URB completion (softirq)
-- `rwnx_tx.c` NAT25 `skb_copy` — `start_xmit` may hold spinlock
-- `aic_br_ext.c` NAT25 kmalloc — same reason
-- `aicbluetooth_cmds.c` BT command alloc — may be in softirq
-- `rwnx_bfmer.c` beamforming report — RX path may be in softirq
+| File:Line | Reason |
+|-----------|--------|
+| `rwnx_tx.c:1143` | NAT25 `skb_copy` — may be called from `start_xmit` (spinlock) |
+| `aic_br_ext.c:490` | NAT25 DB entry alloc — same reason |
+| `rwnx_bfmer.c:32` | Beamforming report alloc — RX path may be softirq |
+| `aicbluetooth_cmds.c:275` | BT command alloc — may be in softirq |
+| `rwnx_msg_tx.c:349` | Commented out — preserved for documentation |
 
-### 10. Race condition on global `g_rwnx_plat` pointer
-**Status:** ✅ FIXED (batch 10, commit `9b5193c`)
+All other ~15 sites were converted to unconditional `GFP_KERNEL` (proven process-context paths) or replaced with `netif_rx_ni()`.
 
-- Added NULL guard around `g_rwnx_plat` in both RX complete paths before dereferencing `wait_disconnect_cb`
-- `aicwf_usb_exit()` now sets `g_rwnx_plat = NULL` **before** `kfree(plat)`, eliminating the UAF window
+### 4. USB ID table — remaining asymmetry
+**Status:** 📝 INFO
+
+`aic_load_fw` table now includes DC, DW, D83 bootloader PIDs (batch 10). The fdrv table includes these plus TP-Link 0x2357:0x014E (Wi-Fi mode PID). TP-Link bootloader is `0xA69C:0x8D80` (already in load_fw). This is correct: load_fw matches bootloader PIDs, fdrv matches Wi-Fi mode PIDs.
 
 ---
 
 ## Medium
 
-### 11. No MODULE_SOFTDEP to enforce driver load order
+### 5. `aicwf_sdio.c` uses `down()`/`up()` on `struct mutex` — dead code (SDIO disabled)
 **Status:** 📝 INFO
 
-`aic8800_fdrv` already declares `MODULE_SOFTDEP("pre: aic_load_fw")` at `rwnx_main.c:9831`. This was present before the audit. No change needed.
+**File:** `aicwf_sdio.c:613,621,687`
 
-### 12. `aicwf_usb_exit()` blocks module unload for up to 2.5 seconds
-**Status:** ✅ FIXED (batch 11, commit `2bb0b40`)
+Lines 613 (`down()`), 621 (`mutex_unlock()`), and 687 (`up()`) mix semaphore and mutex operations on the same fields. However, `CONFIG_SDIO_SUPPORT = n` in the Makefile, so `aicwf_sdio.c` is not compiled. If SDIO is ever enabled, this code would need to be fixed:
+- `down()` → `mutex_lock()`
+- `up()` → `mutex_unlock()`
 
-Both `msleep(500)` calls in the exit path changed to `msleep_interruptible(500)`.
-
-### 13. `GFP_ATOMIC` in process-context code paths
-**Status:** ✅ FIXED (batch 11, commit `2bb0b40`)
-
-- `aicwf_usb.c` msg RX URB (`usb_busrx_thread`), TX kmalloc, TX align buffer: `GFP_ATOMIC` → `GFP_KERNEL`
-- `rwnx_debugfs.c` all 7 debugfs read handlers: `GFP_ATOMIC` → `GFP_KERNEL`
-- `rwnx_msg_tx.c:350` (`rwnx_msg_zalloc`): Kept as `GFP_ATOMIC` with comment — some callers may be in softirq context
-
-### 14. `msleep(2000)` in rftest debugfs handler
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
-
-Changed to `msleep_interruptible(2000)`.
-
-### 15. `aicwf_bus_deinit()` in load_fw starts with `msleep(500)`
-**Status:** ✅ FIXED (batch 11, commit `2bb0b40`)
-
-Changed to `msleep_interruptible(500)`.
-
-### 16. `aicwf_bus_stop()` does not call `aicwf_usb_cancel_all_urbs()` (SDIO path)
+### 6. `aic_load_fw/aic_txrxif.h` still has `struct semaphore` — dead code (SDIO disabled)
 **Status:** 📝 INFO
 
-SDIO `bus_stop()` already stops the power-control task via `kthread_stop()`, flushes the TX queue, and puts the SDIO bus to sleep. SDIO does not use URBs — there are no in-flight transfers to cancel. This issue was a false positive.
+**File:** `aic_load_fw/aic_txrxif.h:97,104`
 
-### 17. `aicwf_usb_deinit` frees `tx_free_list` but not `tx_post_list`
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
+These are behind `#ifdef AICWF_SDIO_SUPPORT` and the load_fw module does not define this flag. The fdrv copy of `aicwf_txrxif.h` was properly converted to `struct mutex` at lines 126,133.
 
-`aicwf_usb_deinit()` now explicitly frees both `tx_post_list` and `msg_rx_free_list`. `msg_rx_free_list` is guarded by `#ifdef CONFIG_USB_MSG_IN_EP` which is correct — those URBs are only allocated when the config is enabled.
+### 7. `usb_alloc_urb(GFP_ATOMIC)` in load_fw probe (process context)
+**Status:** ❌ OPEN
+
+**File:** `aic_load_fw/aicwf_usb.c:716`
+
+`aicwf_usb_init()` is called from `aicwf_usb_probe()` (process context). Uses `usb_alloc_urb(0, GFP_ATOMIC)` unnecessarily. Should be `GFP_KERNEL`.
+
+### 8. `aicwf_tcp_ack.c` `kzalloc(..., GFP_ATOMIC)` — review needed
+**Status:** ❌ OPEN
+
+**File:** `aic8800_fdrv/aicwf_tcp_ack.c:10`
+
+TCP ACK filter helper allocates with `GFP_ATOMIC`. The call path needs review to determine if this can be `GFP_KERNEL`.
 
 ---
 
 ## Low
 
-### 18. Non-PREALLOC RX complete path skips URB resubmission on oversized frame
+### 9. Multiple `usb_submit_urb(..., GFP_ATOMIC)` calls remain
 **Status:** 📝 INFO
 
-Current code at `aicwf_usb.c:369-373` (non-PREALLOC path) already calls `schedule_work(&usb_dev->rx_urb_work)` after freeing the oversized skb, which resubmits the RX URB via the workqueue. The PREALLOC path uses direct `aicwf_usb_submit_rx_urb()`. Both paths resubmit correctly. This issue was already addressed in earlier RX URB fixes (batch 2).
+~15 sites in `aicwf_usb.c` (both modules). URB submission `GFP_ATOMIC` is correct — USB completion callbacks run in softirq context, and `usb_submit_urb()` may be called from those contexts. No change needed.
 
-### 19. `aicwf_usb_bus_txdata()` uses `GFP_ATOMIC` for alignment buffer
-**Status:** ✅ FIXED (batch 11, commit `2bb0b40`)
-
-Changed to `GFP_KERNEL` — the TX data path runs in `usb_bustx_thread` (kthread, process context).
-
-### 20. Duplicate function names across modules
+### 10. `cfg80211_*()` callbacks use `GFP_ATOMIC` throughout `rwnx_msg_rx.c`
 **Status:** 📝 INFO
 
-Both `aic_load_fw` and `aic8800_fdrv` define functions with identical names (e.g. `aicwf_usb_probe`). This is safe because they are compiled into separate `.ko` modules with separate symbol namespaces. No action needed unless the modules are ever merged.
+~20 call sites. These run in the message RX dispatch path which operates in softirq/tasklet context. `GFP_ATOMIC` is correct.
 
-### 21. `aicwf_usb_chipmatch()` parameter type `u16_l` is non-standard
+### 11. `rwnx_msg_tx.c:350` `flags = GFP_ATOMIC` for command allocation
 **Status:** 📝 INFO
 
-`u16_l` is defined in the vendor's `rwnx_defs.h` (`typedef u16 u16_l;`). It is available throughout the driver build. No action needed.
-
-### 22. `request_irq()` passes NULL as dev_id
-**Status:** ✅ FIXED (batch 8, commit `1a251db`)
-
-Now passes `rwnx_hw` instead of `NULL`.
+`rwnx_msg_zalloc()` can be called from both process context (with `reqcfm`) and softirq context. Using `GFP_ATOMIC` is the safe choice. A per-call-site flag could optimize some allocations but adds complexity.
 
 ---
 
@@ -168,11 +120,19 @@ Now passes `rwnx_hw` instead of `NULL`.
 |----------|-------|-------|------|------|
 | Critical | 5 | 5 | 0 | 0 |
 | High | 5 | 5 | 0 | 0 |
-| Medium | 7 | 5 | 2 | 0 |
-| Low | 5 | 2 | 3 | 0 |
-| **Total** | **22** | **17** | **5** | **0** |
+| Medium | 1 | 0 | 0 | 1 |
+| Low | 0 | 0 | 0 | 0 |
+| Info/Design | 6 | — | 6 | — |
+| **Total** | **17** | **10** | **6** | **1** |
 
-**All actionable issues from the original audit are now resolved.**
+---
+
+## Open Issues
+
+| # | Severity | File:Line | Description |
+|---|----------|-----------|-------------|
+| 1 | **Medium** | `aic_load_fw/aicwf_usb.c:716` | `usb_alloc_urb(GFP_ATOMIC)` in probe — should be `GFP_KERNEL` |
+| 2 | **Medium** | `aic8800_fdrv/aicwf_tcp_ack.c:10` | `kzalloc(GFP_ATOMIC)` in TCP ACK — review if `GFP_KERNEL` is safe |
 
 ---
 
@@ -180,8 +140,8 @@ Now passes `rwnx_hw` instead of `NULL`.
 
 | Commit | Batch | Description |
 |--------|-------|-------------|
-| `1a251db` | Batch 8 | MODULE_IMPORT_NS guards, zero-length URB, bus_stop cancel URB, send_sig→kthread_stop, msleep_interruptible, request_irq dev_id, tx_post_list/msg_rx_free_list cleanup |
-| `cfab1b6` | Batch 9 | Enable `request_firmware()`, remove `get_fs/set_fs` |
-| `9b5193c` | Batch 10 | Semaphore→mutex (4/5), USB ID table, `g_rwnx_plat` race |
-| `2bb0b40` | Batch 11 | `in_interrupt()` deprecation, `msleep` blocking, `GFP_ATOMIC` fixes |
-| `3075d41` | Batch 12a | Remaining debug print cleanup |
+| `1a251db` | 8 | MODULE_IMPORT_NS guards, zero-length URB, bus_stop cancel URB, send_sig→kthread_stop, msleep_interruptible, request_irq dev_id, tx_post_list/msg_rx_free_list cleanup |
+| `cfab1b6` | 9 | Enable `CONFIG_USE_FW_REQUEST=y`, remove `get_fs/set_fs` |
+| `9b5193c` | 10 | Semaphore→mutex (SDIO/fdrv), USB ID table, `g_rwnx_plat` race |
+| `2bb0b40` | 11 | `in_interrupt()` deprecation, `msleep` blocking, `GFP_ATOMIC` fixes |
+| `3075d41` | 12a | Remove remaining `in_atomic/in_softirq` from debug prints |
