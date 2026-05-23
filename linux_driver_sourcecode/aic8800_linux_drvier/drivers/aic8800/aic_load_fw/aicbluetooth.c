@@ -223,7 +223,7 @@ static int aic_load_firmware(u32 ** fw_buf, const char *name, struct device *dev
 
 	printk("%s: request firmware = %s \n", __func__, fw_name);
 
-	ret = request_firmware(&fw, fw_name, NULL);
+	ret = request_firmware(&fw, fw_name, device);
 	
 	if (ret < 0) {
 		printk("Load %s fail\n", name);

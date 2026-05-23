@@ -572,7 +572,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
 {
     struct sk_buff *skb;
     int ret;
-    gfp_t gfp = GFP_ATOMIC; /* URB completion may run in softirq */
+    gfp_t gfp = GFP_KERNEL;
 
     if (!usb_buf || !usb_dev)
         return -1;
@@ -804,7 +804,8 @@ int aicwf_usb_send_pkt(struct aic_usb_dev *usb_dev, u8 *buf, uint buf_len)
     spin_lock_irqsave(&usb_dev->tx_flow_lock, flags);
     if (usb_dev->tx_free_count < AICWF_USB_TX_LOW_WATER && usb_dev->rwnx_hw) {
         usb_dev->tbusy = true;
-        aicwf_usb_tx_flowctrl(usb_dev->rwnx_hw, true);
+        if (usb_dev->rwnx_hw)
+            aicwf_usb_tx_flowctrl(usb_dev->rwnx_hw, true);
     }
     spin_unlock_irqrestore(&usb_dev->tx_flow_lock, flags);
 
@@ -1878,7 +1879,7 @@ static int aicwf_usb_init(struct aic_usb_dev *usb_dev)
     usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_KERNEL);
     if (!usb_dev->msg_out_urb) {
         usb_err("usb_alloc_urb (msg out) failed\n");
-        ret = ENOMEM;
+        ret = -ENOMEM;
         goto error;
     }
 

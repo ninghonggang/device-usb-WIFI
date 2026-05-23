@@ -318,7 +318,7 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name, struct device *dev
 
 	AICWFDBG(LOGINFO, "%s: request firmware = %s \n", __func__ , fw_name);
 
-	ret = request_firmware(&fw, fw_name, NULL);
+	ret = request_firmware(&fw, fw_name, device);
 
 	if (ret < 0) {
 		AICWFDBG(LOGERROR, "Load %s fail\n", name);
@@ -1263,7 +1263,7 @@ static void rwnx_plat_mpif_sel(struct rwnx_plat *rwnx_plat)
 }
 #endif
 #if (defined(CONFIG_DPD) && !defined(CONFIG_FORCE_DPD_CALIB))
-int is_file_exist(char* name)
+int is_file_exist(char* name, struct device *dev)
 {
 	const struct firmware *fw = NULL;
 	char fw_name[FW_PATH_MAX_LEN];
@@ -1278,7 +1278,7 @@ int is_file_exist(char* name)
 		snprintf(fw_name, sizeof(fw_name), "%s", name);
 	}
 
-	ret = request_firmware(&fw, fw_name, NULL);
+	ret = request_firmware(&fw, fw_name, dev);
 	if (ret == 0) {
 		release_firmware(fw);
 		return 1;
@@ -1342,7 +1342,7 @@ static int rwnx_plat_patch_load(struct rwnx_hw *rwnx_hw)
                     }
                 }
                 #else
-                if (is_file_exist(FW_DPDRESULT_NAME_8800DC) == 1) {
+                if (is_file_exist(FW_DPDRESULT_NAME_8800DC, rwnx_hw->dev) == 1) {
                     AICWFDBG(LOGINFO, "dpd bin load\n");
                     ret = aicwf_dpd_result_load_8800dc(rwnx_hw, &dpd_res);
                     if (ret) {
@@ -1394,7 +1394,7 @@ static int rwnx_plat_patch_load(struct rwnx_hw *rwnx_hw)
                 /* Note: apply dpd_res after rftest running */
             } else if (testmode == FW_DPDCALIB_MODE) {
                 #if (defined(CONFIG_DPD) && !defined(CONFIG_FORCE_DPD_CALIB))
-                if (is_file_exist(FW_DPDRESULT_NAME_8800DC) == 0) {
+                if (is_file_exist(FW_DPDRESULT_NAME_8800DC, rwnx_hw->dev) == 0) {
                     AICWFDBG(LOGINFO, "patch load\n");
                     ret = aicwf_plat_patch_load_8800dc(rwnx_hw);
                     if (ret) {

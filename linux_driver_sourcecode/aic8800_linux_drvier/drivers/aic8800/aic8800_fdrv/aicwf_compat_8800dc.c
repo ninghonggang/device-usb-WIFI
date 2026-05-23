@@ -2237,7 +2237,7 @@ int aicwf_set_rf_config_8800dc(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_c
         if (chip_sub_id >= 1) {
             #ifdef CONFIG_DPD
             #ifndef CONFIG_FORCE_DPD_CALIB
-            if (is_file_exist(FW_DPDRESULT_NAME_8800DC) == 1) {
+            if (is_file_exist(FW_DPDRESULT_NAME_8800DC, rwnx_hw->dev) == 1) {
                 AICWFDBG(LOGINFO, "%s load dpd bin\n", __func__);
                 ret = aicwf_dpd_result_load_8800dc(rwnx_hw, &dpd_res);
                 if (ret) {

@@ -515,6 +515,7 @@ static int rwnx_send_msg1(struct rwnx_hw *rwnx_hw, const void *msg_params,
     cmd = rwnx_cmd_malloc();//kzalloc(sizeof(struct rwnx_cmd), nonblock ? GFP_ATOMIC : GFP_KERNEL);
     if (!cmd) {
         AICWFDBG(LOGERROR, "%s: cmd allocation failed\n", __func__);
+        kfree(msg);
         return -ENOMEM;
     }
     cmd->result  = -EINTR;

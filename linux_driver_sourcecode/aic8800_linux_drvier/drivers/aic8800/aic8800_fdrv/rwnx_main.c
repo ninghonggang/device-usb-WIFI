@@ -1423,7 +1423,7 @@ static int rwnx_close(struct net_device *dev)
 		test_counter--;
 		if(test_counter == 0){
 			AICWFDBG(LOGERROR, "%s connecting or disconnecting, not finish\r\n", __func__);
-			WARN_ON(1);
+			WARN_ON_ONCE(1);
 			break;
 		}
 	}
@@ -4570,7 +4570,7 @@ static int rwnx_cfg80211_del_station_compat(struct wiphy *wiphy,
 			rx_priv = rwnx_hw->usbdev->rx_priv;
 #endif
 			if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_STATION) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_CLIENT)) {
-				WARN_ON(1);
+				WARN_ON_ONCE(1);
 			}
 			else if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_AP) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO)){
 				macaddr = cur->mac_addr;
@@ -4688,7 +4688,7 @@ void apm_staloss_work_process(struct work_struct *work)
 		rx_priv = rwnx_hw->usbdev->rx_priv;
 #endif
 		if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_STATION) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_CLIENT)) {
-			WARN_ON(1);
+			WARN_ON_ONCE(1);
 		} else if ((rwnx_vif->wdev.iftype == NL80211_IFTYPE_AP) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO)) {
 			macaddr = cur->mac_addr;
 			AICWFDBG(LOGINFO, "deinit:macaddr:%x,%x,%x,%x,%x,%x\r\n", macaddr[0], macaddr[1], macaddr[2], \

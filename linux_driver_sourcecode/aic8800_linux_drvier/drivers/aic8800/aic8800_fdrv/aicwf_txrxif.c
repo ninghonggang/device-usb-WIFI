@@ -443,7 +443,7 @@ int aicwf_tasklet_rxframes(struct aicwf_rx_priv *rx_priv)
 				else
 					adjust_len = aggr_len;
 	
-			msg = kmalloc(aggr_len+4, GFP_ATOMIC);
+			msg = kmalloc(aggr_len+4, GFP_KERNEL);
 			if(msg == NULL){
 			txrx_err("no more space for msg!\n");
 					aicwf_dev_skb_free(skb);
