@@ -1,6 +1,6 @@
 # AIC8800 USB Wi-Fi 适配器研究与修复报告
 
-> **研究日期**: 2026-05-19  
+> **研究日期**: 2026-05-23  
 > **目标设备**: TP-Link TL-XDN7000 免驱版 V1.1 (AICSemi AIC8800D80)  
 > **运行系统**: Fedora 43 / Linux 7.0.4-100.fc43.x86_64  
 
@@ -505,6 +505,10 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 47 | `rwnx_build_bcn()` 不一致状态 | `rwnx_main.c` | tail kmalloc 失败时释放已更新的 head |
 | 48 | `cfg80211_disconnected` 持锁调用 | `rwnx_main.c` | 调用前释放 `cb_lock`，返回后重新获取 |
 | 49 | `scanning`/`p2p_working` 竞争 | `rwnx_main.c`, `rwnx_msg_tx.c` | `READ_ONCE()` / `WRITE_ONCE()` |
+| 50 | `goto out_free_bus` chipmatch 失败 | `aicwf_usb.c` probe | 改为 `goto out_free`（避免 NULL bus_if 解引用） |
+| 51 | RX/MSG RX buffer 泄露 | `aicwf_usb.c` | 队列溢出时归还 buffer 到 free list |
+| 52 | `align_data` kmalloc 失败内存泄露 | `aicwf_usb.c` | 失败路径释放 `usb_buf->skb` |
+| 53 | userconfig parser 栈溢出 | `rwnx_platform.c` | `command[64]` / `value[100]` 边界检查 |
 
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
@@ -538,5 +542,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `dd2603c` | **Batch 12b**：load_fw probe `GFP_ATOMIC` → `GFP_KERNEL`；`aicwf_tcp_ack.c` NULL deref |
 | `dcda01d` | **Batch 12c**：`request_firmware()` 路径未检查 `vmalloc()`（OOM 崩溃） |
 | `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
+| `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
 
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

@@ -202,6 +202,10 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | beacon 分配不一致 | `rwnx_build_bcn()` tail 失败时 head 泄露 + tail 悬空指针 | `bb0e401` |
 | cfg80211 持锁调用 | `cfg80211_disconnected()` 在 `cb_lock` spinlock 内调用 | `bb0e401` |
 | scan/P2P 状态竞争 | `scanning`/`p2p_working` 全局变量无同步 | `bb0e401` |
+| chipmatch goto 崩溃 | `aicwf_usb_chipmatch()` 失败时 `goto out_free_bus` 导致 NULL bus_if 解引用 | `80f2a46` |
+| RX/MSG RX buffer 泄露 | 队列溢出时未归还 buffer 到 free list | `80f2a46` |
+| align_data 内存泄露 | `usb_align_data` kmalloc 失败时未释放 `usb_buf->skb` | `80f2a46` |
+| userconfig 栈溢出 | `command[64]` / `value[100]` 无边界检查 | `80f2a46` |
 
 ---
 
