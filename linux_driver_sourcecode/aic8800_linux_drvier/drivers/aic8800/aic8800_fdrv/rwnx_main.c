@@ -853,8 +853,15 @@ u8 *rwnx_build_bcn(struct rwnx_bcn *bcn, struct cfg80211_beacon_data *new)
     if (new->tail) {
         u8 *tail = kmalloc(new->tail_len, GFP_KERNEL);
 
-        if (!tail)
+        if (!tail) {
+            /* tail alloc failed: restore head to avoid leak on retry */
+            if (new->head) {
+                kfree(bcn->head);
+                bcn->head = NULL;
+                bcn->head_len = 0;
+            }
             return NULL;
+        }
 
         if (bcn->tail)
             kfree(bcn->tail);
@@ -1422,12 +1429,12 @@ static int rwnx_close(struct net_device *dev)
 	}
 
 #if defined(AICWF_USB_SUPPORT) || defined(AICWF_SDIO_SUPPORT)
-    if (scanning){
-        scanning = false;
+    if (READ_ONCE(scanning)){
+        WRITE_ONCE(scanning, false);
     }
 
-	if(p2p_working){
-		p2p_working = false;
+	if(READ_ONCE(p2p_working)){
+		WRITE_ONCE(p2p_working, false);
 	}
 #endif
 #if 0
@@ -1516,8 +1523,10 @@ static int rwnx_close(struct net_device *dev)
     if (netif_carrier_ok(dev)) {
         if (RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_STATION ||
             RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_P2P_CLIENT) {
+            spin_unlock_bh(&rwnx_hw->cb_lock);
             cfg80211_disconnected(dev, WLAN_REASON_DEAUTH_LEAVING,
                                   NULL, 0, true, GFP_ATOMIC);
+            spin_lock_bh(&rwnx_hw->cb_lock);
             netif_tx_stop_all_queues(dev);
             netif_carrier_off(dev);
         } else if (RWNX_VIF_TYPE(rwnx_vif) == NL80211_IFTYPE_AP_VLAN) {
@@ -3264,7 +3273,7 @@ void aicwf_p2p_alive_timeout(struct timer_list *t)
 
 #if 1 //AIDEN workaround
 	if(atomic_read(&rwnx_hw->p2p_alive_timer_count) > 2){
-		p2p_working = 0;
+		WRITE_ONCE(p2p_working, 0);
 	}
 #endif
 
@@ -3819,14 +3828,14 @@ static int rwnx_cfg80211_scan(struct wiphy *wiphy,
 	}
 
 #ifndef CONFIG_STA_SCAN_WHEN_P2P_WORKING
-	if (p2p_working && RWNX_VIF_TYPE(rwnx_vif) != NL80211_IFTYPE_P2P_CLIENT &&
+	if (READ_ONCE(p2p_working) && RWNX_VIF_TYPE(rwnx_vif) != NL80211_IFTYPE_P2P_CLIENT &&
 		!rwnx_send_check_p2p(request)) {
 		AICWFDBG(LOGINFO, "p2p is working, scan abort\n");
 		return -EBUSY;
 	}
 #endif
 
-	if (scanning) {
+	if (READ_ONCE(scanning)) {
 		AICWFDBG(LOGERROR, "%s is scanning, abort\n", __func__);
     #if 0//AIDEN test
 		error =  rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
@@ -4262,7 +4271,7 @@ static int rwnx_cfg80211_sched_scan_start(struct wiphy *wiphy,
 
     AICWFDBG(LOGINFO, "%s enter wiphy:%p\r\n", __func__, wiphy);
 
-    if(rwnx_hw->is_sched_scan || scanning){
+    if(rwnx_hw->is_sched_scan || READ_ONCE(scanning)){
         AICWFDBG(LOGERROR, "%s is_sched_scanning and scanning, busy", __func__);
         return -EBUSY;
     }
@@ -4315,7 +4324,7 @@ static int rwnx_cfg80211_sched_scan_start(struct wiphy *wiphy,
 
     rwnx_hw->is_sched_scan = true;
 
-    if(scanning){
+    if(READ_ONCE(scanning)){
         AICWFDBG(LOGERROR, "%s scanning, about it", __func__);
         kfree(scan_request);
         return -EBUSY;

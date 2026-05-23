@@ -2861,7 +2861,7 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
     if (!req)
         return -ENOMEM;
 
-    scanning = 1;
+    WRITE_ONCE(scanning, 1);
     /* Set parameters */
     req->vif_idx = rwnx_vif->vif_index;
     req->chan_cnt = (u8)min_t(int, SCAN_CHANNEL_MAX, param->n_channels);
@@ -2917,9 +2917,9 @@ int rwnx_send_scanu_req(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
 #endif
             AICWFDBG(LOGINFO ,"p2p scan start\n");
 #ifdef CONFIG_STA_SCAN_WHEN_P2P_WORKING
-			p2p_working = 0;
+			WRITE_ONCE(p2p_working, 0);
 #else
-			p2p_working = 1;
+			WRITE_ONCE(p2p_working, 1);
 #endif
         }
     }
