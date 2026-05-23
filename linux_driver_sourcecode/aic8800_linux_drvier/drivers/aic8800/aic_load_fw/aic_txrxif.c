@@ -93,7 +93,7 @@ void aicwf_bus_deinit(struct device *dev)
     }
     printk("%s", __func__);
 
-	mdelay(500);
+	msleep(500);
     bus_if = dev_get_drvdata(dev);
     aicwf_bus_stop(bus_if);
 

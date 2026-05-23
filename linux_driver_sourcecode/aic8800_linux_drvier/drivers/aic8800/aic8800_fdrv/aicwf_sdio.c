@@ -285,7 +285,7 @@ int platform_wifi_power_on(void)
 		return wlan_bus_index;
 
 	sunxi_wlan_set_power(1);
-	mdelay(1000);
+	msleep(1000);
 	sunxi_mmc_rescan_card(wlan_bus_index);
 
 	printk("platform_wifi_power_on");

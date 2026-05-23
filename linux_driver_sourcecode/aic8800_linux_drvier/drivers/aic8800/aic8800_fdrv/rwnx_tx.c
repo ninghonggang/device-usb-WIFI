@@ -919,7 +919,11 @@ static int rwnx_amsdu_add_subframe_header(struct rwnx_hw *rwnx_hw,
     amsdu_txhdr->msdu_len = msdu_len;
 
     /* update rwnx_sw_txhdr (of the first subframe) */
-    BUG_ON(amsdu->nb != sw_txhdr->desc.host.packet_cnt);
+    if (WARN_ON(amsdu->nb != sw_txhdr->desc.host.packet_cnt)) {
+        dma_unmap_single(rwnx_hw->dev, dma_addr, msdu_len, DMA_TO_DEVICE);
+        kmem_cache_free(rwnx_hw->sw_txhdr_cache, amsdu_txhdr);
+        return -EIO;
+    }
     sw_txhdr->desc.host.packet_addr[amsdu->nb] = dma_addr;
     sw_txhdr->desc.host.packet_len[amsdu->nb] = map_len;
     sw_txhdr->desc.host.packet_cnt++;

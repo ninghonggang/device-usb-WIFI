@@ -651,7 +651,7 @@ void rwnx_txq_vif_for_each_sta(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vi
         break;
     }
     default:
-        BUG();
+        WARN_ON(1);
         break;
     }
 }
@@ -1256,16 +1256,22 @@ void rwnx_hwq_process(struct rwnx_hw *rwnx_hw, struct rwnx_hwq *hwq)
         trace_process_txq(txq);
 #endif
         /* sanity check for debug */
-        BUG_ON(!(txq->status & RWNX_TXQ_IN_HWQ_LIST));
+        if (WARN_ON(!(txq->status & RWNX_TXQ_IN_HWQ_LIST))) {
+            rwnx_txq_del_from_hw_list(txq);
+            rwnx_txq_flush(rwnx_hw, txq);
+            continue;
+        }
 		if(txq->idx == TXQ_INACTIVE){
 			AICWFDBG(LOGERROR, "%s txq->idx == TXQ_INACTIVE \r\n", __func__);
             rwnx_txq_del_from_hw_list(txq);
             rwnx_txq_flush(rwnx_hw, txq);            
 			continue;
 		}
-        BUG_ON(txq->idx == TXQ_INACTIVE);
-        BUG_ON(txq->credits <= 0);
-        BUG_ON(!rwnx_txq_skb_ready(txq));
+        if (WARN_ON(txq->credits <= 0) || WARN_ON(!rwnx_txq_skb_ready(txq))) {
+            rwnx_txq_del_from_hw_list(txq);
+            rwnx_txq_flush(rwnx_hw, txq);
+            continue;
+        }
 
         if (!rwnx_txq_select_user(rwnx_hw, mu_enable, txq, hwq, &user))
             continue;

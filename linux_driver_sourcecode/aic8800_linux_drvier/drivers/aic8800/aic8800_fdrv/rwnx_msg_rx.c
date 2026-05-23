@@ -1228,7 +1228,7 @@ static inline int rwnx_rx_sm_disconnect_ind(struct rwnx_hw *rwnx_hw,
         }
     }
     else if((rwnx_vif->wdev.iftype == NL80211_IFTYPE_AP) || (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO))
-        BUG();//should be not here: del_sta function
+        WARN_ON(1);
 #endif
 
     rwnx_txq_sta_deinit(rwnx_hw, rwnx_vif->sta.ap);

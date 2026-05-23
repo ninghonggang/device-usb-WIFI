@@ -549,7 +549,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
             if (usb_clear_halt(usb_dev->udev, usb_dev->bulk_in_pipe))
                 usb_err("usb_clear_halt failed\n");
         } else if (ret != -ENODEV && ret != -ENOENT) {
-            msleep(100);
+            msleep(10);
         }
         return -1;
     }else{
@@ -610,7 +610,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
             if (usb_clear_halt(usb_dev->udev, usb_dev->bulk_in_pipe))
                 pr_err("aic8800: usb_clear_halt failed\n");
         } else if (ret != -ENODEV && ret != -ENOENT) {
-            msleep(100);
+            msleep(10);
         }
         return -1;
     }else{
@@ -1854,7 +1854,7 @@ static int aicwf_usb_init(struct aic_usb_dev *usb_dev)
 #endif
 
 
-    usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_ATOMIC);
+    usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_KERNEL);
     if (!usb_dev->msg_out_urb) {
         usb_err("usb_alloc_urb (msg out) failed\n");
         ret = ENOMEM;
@@ -2096,6 +2096,13 @@ static int rwnx_unregister_hostwake_irq(struct device *dev)
 
 static int aicwf_usb_chipmatch(struct aic_usb_dev *usb_dev, u16_l vid, u16_l pid){
 
+#ifndef CONFIG_USB_BT
+	if(pid == USB_PRODUCT_ID_AIC8800){
+		usb_dev->chipid = PRODUCT_ID_AIC8801;
+		AICWFDBG(LOGINFO, "%s USE AIC8801\r\n", __func__);
+		return 0;
+	}else
+#endif
 	if(pid == USB_PRODUCT_ID_AIC8801){
 		usb_dev->chipid = PRODUCT_ID_AIC8801;
 		AICWFDBG(LOGINFO, "%s USE AIC8801\r\n", __func__);
