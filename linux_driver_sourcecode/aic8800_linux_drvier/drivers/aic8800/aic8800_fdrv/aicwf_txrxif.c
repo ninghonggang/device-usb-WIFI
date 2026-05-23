@@ -91,9 +91,9 @@ int aicwf_bus_init(uint bus_hdrlen, struct device *dev)
     bus_if = dev_get_drvdata(dev);
     #if defined CONFIG_USB_SUPPORT && defined CONFIG_USB_NO_TRANS_DMA_MAP
     #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 35))
-    bus_if->cmd_buf = usb_alloc_coherent(bus_if->bus_priv.usb->udev, CMD_BUF_MAX, (in_interrupt() ? GFP_ATOMIC : GFP_KERNEL), &bus_if->bus_priv.usb->cmd_dma_trans_addr);
+    bus_if->cmd_buf = usb_alloc_coherent(bus_if->bus_priv.usb->udev, CMD_BUF_MAX, GFP_KERNEL, &bus_if->bus_priv.usb->cmd_dma_trans_addr);
     #else
-    bus_if->cmd_buf = usb_buffer_alloc(bus_if->bus_priv.usb->udev, CMD_BUF_MAX, (in_interrupt() ? GFP_ATOMIC : GFP_KERNEL), &bus_if->bus_priv.usb->cmd_dma_trans_addr);
+    bus_if->cmd_buf = usb_buffer_alloc(bus_if->bus_priv.usb->udev, CMD_BUF_MAX, GFP_KERNEL, &bus_if->bus_priv.usb->cmd_dma_trans_addr);
     #endif
     #else
     bus_if->cmd_buf = kzalloc(CMD_BUF_MAX, GFP_KERNEL);

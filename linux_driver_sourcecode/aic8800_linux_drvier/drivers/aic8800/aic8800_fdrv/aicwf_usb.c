@@ -570,7 +570,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
 {
     struct sk_buff *skb;
     int ret;
-    gfp_t gfp = in_interrupt() ? GFP_ATOMIC : GFP_KERNEL;
+    gfp_t gfp = GFP_ATOMIC; /* URB completion may run in softirq */
 
     if (!usb_buf || !usb_dev)
         return -1;
@@ -670,7 +670,7 @@ static int aicwf_usb_submit_msg_rx_urb(struct aic_usb_dev *usb_dev,
         return -1;
     }
 
-    skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_ATOMIC);
+    skb = __dev_alloc_skb(AICWF_USB_MAX_PKT_SIZE, GFP_KERNEL);
     if (!skb) {
         aicwf_usb_msg_rx_buf_put(usb_dev, usb_buf);
         return -1;
@@ -1375,9 +1375,9 @@ static int aicwf_usb_alloc_tx_urb(struct aic_usb_dev *usb_dev)
         #if defined CONFIG_USB_NO_TRANS_DMA_MAP
         // alloc dma buf
         #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 35))
-        usb_buf->data_buf = usb_alloc_coherent(usb_dev->udev, DATA_BUF_MAX, (in_interrupt() ? GFP_ATOMIC : GFP_KERNEL), &usb_buf->data_dma_trans_addr);
+        usb_buf->data_buf = usb_alloc_coherent(usb_dev->udev, DATA_BUF_MAX, GFP_KERNEL, &usb_buf->data_dma_trans_addr);
         #else
-        usb_buf->data_buf = usb_buffer_alloc(usb_dev->udev, DATA_BUF_MAX, (in_interrupt() ? GFP_ATOMIC : GFP_KERNEL), &usb_buf->data_dma_trans_addr);
+        usb_buf->data_buf = usb_buffer_alloc(usb_dev->udev, DATA_BUF_MAX, GFP_KERNEL, &usb_buf->data_dma_trans_addr);
         #endif
         if (usb_buf->data_buf == NULL) {
             usb_err("could not allocate tx data dma buf\n");
@@ -1548,7 +1548,7 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
         #if defined CONFIG_USB_NO_TRANS_DMA_MAP
         buf = usb_buf->data_buf;
         #else
-        buf = kmalloc(skb->len + 1, GFP_ATOMIC/*GFP_KERNEL*/);
+        buf = kmalloc(skb->len + 1, GFP_KERNEL);
         #endif
         if (!buf) {
             AICWFDBG(LOGERROR, "%s tx cfm buf kmalloc fail\r\n", __func__);
@@ -1623,7 +1623,7 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
     #if defined CONFIG_USB_NO_TRANS_DMA_MAP
     #error "CONFIG_USB_NO_TRANS_DMA_MAP not supported"
     #endif
-	usb_buf->usb_align_data = (u8*)kmalloc(sizeof(u8) * buf_len + align_param, GFP_ATOMIC);
+	usb_buf->usb_align_data = (u8*)kmalloc(sizeof(u8) * buf_len + align_param, GFP_KERNEL);
 	if (!usb_buf->usb_align_data) {
 		AICWFDBG(LOGERROR, "%s usb_align_data kmalloc fail\r\n", __func__);
 		ret = -ENOMEM;
@@ -2455,12 +2455,12 @@ void aicwf_usb_exit(void)
     int retry = 5;
     AICWFDBG(LOGINFO, "%s Enter\r\n", __func__);
         
-    AICWFDBG(LOGDEBUG, "%s in_interrupt:%d in_softirq:%d in_atomic:%d\r\n", __func__, (int)in_interrupt(), (int)in_softirq(), (int)in_atomic());
+    AICWFDBG(LOGDEBUG, "%s\r\n", __func__);
 
     do{
         AICWFDBG(LOGINFO, "aicwf_deinit_atomic is busy. waiting for 500ms retry:%d \r\n",
             retry);
-        msleep(500);
+        msleep_interruptible(500);
         retry--;
         if(retry == 0){
             break;
@@ -2480,7 +2480,7 @@ void aicwf_usb_exit(void)
 
 	if(!g_rwnx_plat || !g_rwnx_plat->enabled){
 		AICWFDBG(LOGINFO, "g_rwnx_plat is not ready. waiting for 500ms\r\n");
-		msleep(500);
+		msleep_interruptible(500);
 	}
 
 #if 1

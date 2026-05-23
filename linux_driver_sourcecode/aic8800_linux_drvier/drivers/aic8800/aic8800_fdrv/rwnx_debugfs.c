@@ -39,7 +39,7 @@ static ssize_t rwnx_dbgfs_stats_read(struct file *file,
     if (*ppos)
         return 0;
 
-    buf = kmalloc(bufsz, GFP_ATOMIC);
+    buf = kmalloc(bufsz, GFP_KERNEL);
     if (buf == NULL)
         return 0;
 
@@ -441,7 +441,7 @@ static ssize_t rwnx_dbgfs_txq_read(struct file *file ,
 
     bufsz = min_t(size_t, bufsz, count);
 
-    buf = kmalloc(bufsz, GFP_ATOMIC);
+    buf = kmalloc(bufsz, GFP_KERNEL);
     if (buf == NULL)
         return 0;
 
@@ -675,7 +675,7 @@ static ssize_t rwnx_dbgfs_mu_group_read(struct file *file,
     if (*ppos)
         return 0;
 
-    buf = kmalloc(bufsz, GFP_ATOMIC);
+    buf = kmalloc(bufsz, GFP_KERNEL);
     if (buf == NULL)
         return 0;
 
@@ -862,7 +862,7 @@ static ssize_t rwnx_dbgfs_pulses_read(struct file *file,
     spin_lock_bh(&priv->radar.lock);
     bufsz = p->count * 34 + 51;
     bufsz += rwnx_radar_dump_pattern_detector(NULL, 0, &priv->radar, rd_idx);
-    buf = kmalloc(bufsz, GFP_ATOMIC);
+    buf = kmalloc(bufsz, GFP_KERNEL);
     if (buf == NULL) {
         spin_unlock_bh(&priv->radar.lock);
         return 0;
@@ -1801,11 +1801,11 @@ static ssize_t rwnx_dbgfs_rc_stats_read(struct file *file,
 
     bufsz = no_samples * LINE_MAX_SZ + 500;
 
-    buf = kmalloc(bufsz + 1, GFP_ATOMIC);
+    buf = kmalloc(bufsz + 1, GFP_KERNEL);
     if (buf == NULL)
         return 0;
 
-    st = kmalloc(sizeof(struct st) * no_samples, GFP_ATOMIC);
+    st = kmalloc(sizeof(struct st) * no_samples, GFP_KERNEL);
     if (st == NULL)
     {
         kfree(buf);
@@ -2009,7 +2009,7 @@ static ssize_t rwnx_dbgfs_last_rx_read(struct file *file,
 
     rate_stats = &sta->stats.rx_rate;
     bufsz = (rate_stats->rate_cnt * ( 50 + hist_len) + 200);
-    buf = kmalloc(bufsz + 1, GFP_ATOMIC);
+    buf = kmalloc(bufsz + 1, GFP_KERNEL);
     if (buf == NULL)
         return 0;
 
