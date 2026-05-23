@@ -145,3 +145,4 @@ TCP ACK filter helper allocates with `GFP_ATOMIC`. The call path needs review to
 | `9b5193c` | 10 | Semaphore→mutex (SDIO/fdrv), USB ID table, `g_rwnx_plat` race |
 | `2bb0b40` | 11 | `in_interrupt()` deprecation, `msleep` blocking, `GFP_ATOMIC` fixes |
 | `3075d41` | 12a | Remove remaining `in_atomic/in_softirq` from debug prints |
+| `dd2603c` | 12b | load_fw probe `GFP_ATOMIC` → `GFP_KERNEL`; `aicwf_tcp_ack.c` NULL deref fix |

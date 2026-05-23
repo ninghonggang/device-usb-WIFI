@@ -262,5 +262,6 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `cfab1b6` | **Batch 9**：启用 `request_firmware()` 替代 `filp_open`/`kernel_read`，移除 `get_fs`/`set_fs` |
 | `9b5193c` | **Batch 10**：semaphore→mutex（4/5）、load_fw USB ID 表补全、`g_rwnx_plat` 竞争/UAF 修复 |
 | `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
+| `dd2603c` | **Batch 12b**：load_fw probe `GFP_ATOMIC` → `GFP_KERNEL`；`aicwf_tcp_ack.c` NULL deref fix |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 | `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |

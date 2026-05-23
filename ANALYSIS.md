@@ -499,6 +499,8 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 41 | `in_interrupt()` 弃用 | 11 个文件 | 上下文适配 GFP 标志 |
 | 42 | `msleep` 阻塞卸载 | `aicwf_usb.c`, `aic_txrxif.c` | `msleep_interruptible` |
 | 43 | debugfs `GFP_ATOMIC` | `rwnx_debugfs.c` (7 处) | `GFP_KERNEL` |
+| 44 | load_fw probe `GFP_ATOMIC` | `load_fw/aicwf_usb.c` | `GFP_KERNEL` |
+| 45 | `aicwf_tcp_ack.c` NULL deref | `aicwf_tcp_ack.c` | `kzalloc` 失败后返回 `NULL` |
 
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）

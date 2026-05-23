@@ -196,6 +196,8 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | 模块卸载阻塞 | `msleep` → `msleep_interruptible` | `2bb0b40` |
 | debugfs 内存分配限制 | 7 处 `GFP_ATOMIC` → `GFP_KERNEL` | `2bb0b40` |
 | debug print 清理 | 移除剩余 `in_atomic`/`in_softirq` 调试输出 | `3075d41` |
+| load_fw probe GFP_ATOMIC | `usb_alloc_urb` 在 probe 中使用 `GFP_KERNEL` | `dd2603c` |
+| TCP ACK NULL deref | `kzalloc` 失败后 `memset(NULL)` 崩溃 | `dd2603c` |
 
 ---
 
