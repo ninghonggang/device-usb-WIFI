@@ -208,11 +208,20 @@ static int aic_load_firmware(u32 ** fw_buf, const char *name, struct device *dev
 	unsigned char decrypt[16];
 	int size = 0;
 	int ret = 0;
+	char fw_name[FW_PATH_MAX];
+	const char *prefix = aic_fw_path;
 
-	printk("%s: request firmware = %s \n", __func__ ,name);
+	if (strlen(prefix) > 0) {
+		if (strncmp(prefix, "/lib/firmware/", 14) == 0)
+			prefix += 14;
+		snprintf(fw_name, sizeof(fw_name), "%s/%s", prefix, name);
+	} else {
+		snprintf(fw_name, sizeof(fw_name), "%s", name);
+	}
 
+	printk("%s: request firmware = %s \n", __func__, fw_name);
 
-	ret = request_firmware(&fw, name, NULL);
+	ret = request_firmware(&fw, fw_name, NULL);
 	
 	if (ret < 0) {
 		printk("Load %s fail\n", name);

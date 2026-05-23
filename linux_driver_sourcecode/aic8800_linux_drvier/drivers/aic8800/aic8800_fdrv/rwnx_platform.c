@@ -305,10 +305,20 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name, struct device *dev
 	unsigned char decrypt[16];
 	int size = 0;
 	int ret = 0;
+	char fw_name[FW_PATH_MAX_LEN];
+	const char *prefix = aic_fw_path;
 
-	AICWFDBG(LOGINFO, "%s: request firmware = %s \n", __func__ ,name);
+	if (strlen(prefix) > 0) {
+		if (strncmp(prefix, "/lib/firmware/", 14) == 0)
+			prefix += 14;
+		snprintf(fw_name, sizeof(fw_name), "%s/%s", prefix, name);
+	} else {
+		snprintf(fw_name, sizeof(fw_name), "%s", name);
+	}
 
-	ret = request_firmware(&fw, name, NULL);
+	AICWFDBG(LOGINFO, "%s: request firmware = %s \n", __func__ , fw_name);
+
+	ret = request_firmware(&fw, fw_name, NULL);
 
 	if (ret < 0) {
 		AICWFDBG(LOGERROR, "Load %s fail\n", name);
@@ -1250,29 +1260,25 @@ static void rwnx_plat_mpif_sel(struct rwnx_plat *rwnx_plat)
 #if (defined(CONFIG_DPD) && !defined(CONFIG_FORCE_DPD_CALIB))
 int is_file_exist(char* name)
 {
-    char *path = NULL;
-    struct file *fp = NULL;
-    int len;
+	const struct firmware *fw = NULL;
+	char fw_name[FW_PATH_MAX_LEN];
+	const char *prefix = aic_fw_path;
+	int ret;
 
-    path = __getname();
-    if (!path) {
-        AICWFDBG(LOGINFO, "%s getname fail\n", __func__);
-        return -1;
-    }
+	if (strlen(prefix) > 0) {
+		if (strncmp(prefix, "/lib/firmware/", 14) == 0)
+			prefix += 14;
+		snprintf(fw_name, sizeof(fw_name), "%s/%s", prefix, name);
+	} else {
+		snprintf(fw_name, sizeof(fw_name), "%s", name);
+	}
 
-    len = snprintf(path, FW_PATH_MAX_LEN, "%s/%s", aic_fw_path, name);
-
-    fp = filp_open(path, O_RDONLY, 0);
-    if (IS_ERR(fp)) {
-        __putname(path);
-        fp = NULL;
-        return 0;
-    } else {
-        __putname(path);
-        filp_close(fp, NULL);
-		fp = NULL;
-        return 1;
-    }
+	ret = request_firmware(&fw, fw_name, NULL);
+	if (ret == 0) {
+		release_firmware(fw);
+		return 1;
+	}
+	return 0;
 }
 #endif//CONFIG_DPD && !CONFIG_FORCE_DPD_CALIB
 /**
