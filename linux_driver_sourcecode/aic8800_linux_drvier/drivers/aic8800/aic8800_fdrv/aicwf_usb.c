@@ -467,10 +467,10 @@ static void aicwf_usb_msg_rx_complete(struct urb *urb)
 
 		if(urb->status < 0){
 			AICWFDBG(LOGDEBUG, "%s urb->status:%d \r\n", __func__, urb->status);
+			schedule_work(&usb_dev->msg_rx_urb_work);
 			return;
 		}else{
-			aicwf_usb_msg_rx_submit_all_urb_(usb_dev);
-			//schedule_work(&usb_dev->msg_rx_urb_work);
+			schedule_work(&usb_dev->msg_rx_urb_work);
         	return;
 		}
     }
@@ -794,7 +794,7 @@ int aicwf_usb_send_pkt(struct aic_usb_dev *usb_dev, u8 *buf, uint buf_len)
 
     flow_ctrl:
     spin_lock_irqsave(&usb_dev->tx_flow_lock, flags);
-    if (usb_dev->tx_free_count < AICWF_USB_TX_LOW_WATER) {
+    if (usb_dev->tx_free_count < AICWF_USB_TX_LOW_WATER && usb_dev->rwnx_hw) {
         usb_dev->tbusy = true;
         aicwf_usb_tx_flowctrl(usb_dev->rwnx_hw, true);
     }
@@ -1283,8 +1283,11 @@ static void aicwf_usb_free_urb(struct list_head *q, spinlock_t *qlock)
     unsigned long flags;
 
     spin_lock_irqsave(qlock, flags);
-    list_for_each_entry_safe(usb_buf, tmp, q, list) {
-    spin_unlock_irqrestore(qlock, flags);
+    while (!list_empty(q)) {
+        usb_buf = list_first_entry(q, struct aicwf_usb_buf, list);
+        list_del_init(&usb_buf->list);
+        spin_unlock_irqrestore(qlock, flags);
+
         if (!usb_buf->urb) {
             usb_err("bad usb_buf\n");
             spin_lock_irqsave(qlock, flags);
@@ -1308,7 +1311,6 @@ static void aicwf_usb_free_urb(struct list_head *q, spinlock_t *qlock)
             usb_buf->data_dma_trans_addr = 0x0;
         }
         #endif
-        list_del_init(&usb_buf->list);
         spin_lock_irqsave(qlock, flags);
     }
     spin_unlock_irqrestore(qlock, flags);
@@ -2320,9 +2322,11 @@ static int aicwf_usb_suspend(struct usb_interface *intf, pm_message_t state)
 //    spin_unlock_irqrestore(&irq_lock, irqflags);
     atomic_inc(&irq_count);
 
-	list_for_each_entry_safe(rwnx_vif, tmp, &usb_dev->rwnx_hw->vifs, list) {
-		if (rwnx_vif->ndev)
-			netif_device_detach(rwnx_vif->ndev);
+	if (usb_dev->rwnx_hw) {
+		list_for_each_entry_safe(rwnx_vif, tmp, &usb_dev->rwnx_hw->vifs, list) {
+			if (rwnx_vif->ndev)
+				netif_device_detach(rwnx_vif->ndev);
+		}
 	}
 #endif
 
@@ -2444,7 +2448,7 @@ void aicwf_usb_exit(void)
 	}
 
 #if 1
-    if(g_rwnx_plat && g_rwnx_plat->enabled){
+    if(g_rwnx_plat && g_rwnx_plat->enabled && g_rwnx_plat->usbdev){
         rwnx_platform_deinit(g_rwnx_plat->usbdev->rwnx_hw);
     }
 #endif
