@@ -516,5 +516,9 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `a1d15a6` | **Batch 5**：down_trylock、spin_lock_bh leak、TX buffer leak、mdelay while holding lock |
 | `3a86c83` | **Batch 6**：down_timeout、rwnx_close 继续清理、rx/tx_priv probe leak、零包 TX 日志抑制 |
 | `1a251db` | **Batch 8 (ISSUES.md batch 7)**：MODULE_IMPORT_NS 版本守卫、零长度 URB、bus_stop 取消 URB、send_sig→kthread_stop、msleep_interruptible、request_irq dev_id、tx_post_list/msg_rx_free_list 泄露修复 |
+| `cfab1b6` | **Batch 9**：启用 `request_firmware()` 替代 `filp_open`/`kernel_read`，移除 `get_fs`/`set_fs` |
+| `9b5193c` | **Batch 10**：semaphore→mutex（4/5）、load_fw USB ID 表补全、`g_rwnx_plat` 竞争/UAF 修复 |
+| `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
+| `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

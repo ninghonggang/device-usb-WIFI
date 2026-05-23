@@ -187,6 +187,14 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | 线程信号崩溃 | `send_sig(SIGTERM)` 控制内核线程，与 `kthread_stop` 冲突 | `1a251db` |
 | debugfs 写入阻塞 2 秒 | `msleep(2000)` 在 debugfs handler 中不可中断 | `1a251db` |
 | 共享 IRQ 无 dev_id | `request_irq` 传递 NULL `dev_id`，无法区分共享中断源 | `1a251db` |
+| 固件加载使用已弃用 API | `filp_open`/`kernel_read` 被 `request_firmware()` 取代 | `cfab1b6` |
+| `get_fs`/`set_fs` 编译失败 | 内核 5.10+ 移除该 API | `cfab1b6` |
+| semaphore 误用为 mutex | 4 处 semaphore 改为 `struct mutex`，支持 lockdep | `9b5193c` |
+| USB ID 表缺失 | DC/DW/D83 无固件上传路径 | `9b5193c` |
+| `g_rwnx_plat` 竞争/UAF | 退出时未置 NULL 即 kfree，RX 完成未检查 NULL | `9b5193c` |
+| `in_interrupt()` 弃用警告 | 大量调用点替换为上下文适配的 GFP 标志 | `2bb0b40` |
+| 模块卸载阻塞 | `msleep` → `msleep_interruptible` | `2bb0b40` |
+| debugfs 内存分配限制 | 7 处 `GFP_ATOMIC` → `GFP_KERNEL` | `2bb0b40` |
 
 ---
 

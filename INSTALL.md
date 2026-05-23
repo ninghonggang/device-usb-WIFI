@@ -259,3 +259,7 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `a1d15a6` | Batch 5：down_trylock、spin_lock_bh leak、TX buffer leak、mdelay while holding lock |
 | `3a86c83` | Batch 6：down_timeout、rwnx_close 继续清理、rx/tx_priv probe leak、零包 TX 日志抑制 |
 | `1a251db` | **Batch 8**：MODULE_IMPORT_NS 版本守卫、零长度 URB、bus_stop 取消 URB、send_sig→kthread_stop、msleep_interruptible、request_irq dev_id、tx_post_list/msg_rx_free_list 泄露修复 |
+| `cfab1b6` | **Batch 9**：启用 `request_firmware()` 替代 `filp_open`/`kernel_read`，移除 `get_fs`/`set_fs` |
+| `9b5193c` | **Batch 10**：semaphore→mutex（4/5）、load_fw USB ID 表补全、`g_rwnx_plat` 竞争/UAF 修复 |
+| `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
+| `3075d41` | **Batch 12a**：剩余 debug print 清理 |
