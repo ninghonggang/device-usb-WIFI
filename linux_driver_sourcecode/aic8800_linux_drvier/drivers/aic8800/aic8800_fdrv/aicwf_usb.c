@@ -543,7 +543,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     usb_buf->usbdev = usb_dev;
 
     usb_anchor_urb(usb_buf->urb, &usb_dev->rx_submitted);
-    ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
+    ret = usb_submit_urb(usb_buf->urb, GFP_KERNEL);
     if (ret) {
         if (printk_ratelimit())
             usb_err("usb submit rx urb fail:%d\n", ret);
@@ -605,7 +605,7 @@ static int aicwf_usb_submit_rx_urb(struct aic_usb_dev *usb_dev,
     usb_buf->usbdev = usb_dev;
 
     usb_anchor_urb(usb_buf->urb, &usb_dev->rx_submitted);
-    ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
+    ret = usb_submit_urb(usb_buf->urb, GFP_KERNEL);
     if (ret) {
         pr_err("aic8800: usb_submit_urb(rx) failed: %d\n", ret);
         usb_unanchor_urb(usb_buf->urb);
@@ -688,7 +688,7 @@ static int aicwf_usb_submit_msg_rx_urb(struct aic_usb_dev *usb_dev,
     usb_buf->usbdev = usb_dev;
 
     usb_anchor_urb(usb_buf->urb, &usb_dev->msg_rx_submitted);
-    ret = usb_submit_urb(usb_buf->urb, GFP_ATOMIC);
+    ret = usb_submit_urb(usb_buf->urb, GFP_KERNEL);
     if (ret) {
         AICWFDBG(LOGERROR, "usb submit msg rx urb fail:%d\n", ret);
         usb_unanchor_urb(usb_buf->urb);
@@ -1257,7 +1257,7 @@ static int aicwf_usb_bus_txmsg(struct device *dev, u8 *buf, u32 len)
 #ifdef CONFIG_USE_USB_ZERO_PACKET
     usb_dev->msg_out_urb->transfer_flags |= URB_ZERO_PACKET;
 #endif
-    ret = usb_submit_urb(usb_dev->msg_out_urb, GFP_ATOMIC);
+    ret = usb_submit_urb(usb_dev->msg_out_urb, GFP_KERNEL);
     if (ret) {
         usb_err("usb_submit_urb failed %d\n", ret);
         goto exit;
@@ -1550,7 +1550,7 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
         #if defined CONFIG_USB_NO_TRANS_DMA_MAP
         buf = usb_buf->data_buf;
         #else
-        buf = kmalloc(skb->len + 1, GFP_KERNEL);
+        buf = kmalloc(sizeof(usb_header) + sizeof(struct txdesc_api) + skb->len + TX_ALIGNMENT, GFP_KERNEL);
         #endif
         if (!buf) {
             AICWFDBG(LOGERROR, "%s tx cfm buf kmalloc fail\r\n", __func__);

@@ -292,7 +292,7 @@ static int cmd_mgr_llind(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd *cmd)
         kfree(next->a2e_msg);
 	#endif
     }
-    spin_unlock(&cmd_mgr->lock);
+    spin_unlock_bh(&cmd_mgr->lock);
 
     return 0;
 }

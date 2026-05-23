@@ -33,6 +33,7 @@ module_param(adap_test, int, 0660);
 module_param_string(paringid, paringid, 100, 0660);
 module_param(flash_erase_len, int, 0660);
 
+MODULE_SOFTDEP("post: aic8800_fdrv");
 
 static void aicsmac_driver_register(void)
 {

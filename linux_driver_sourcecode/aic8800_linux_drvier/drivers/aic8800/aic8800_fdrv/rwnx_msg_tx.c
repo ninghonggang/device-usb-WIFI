@@ -346,10 +346,14 @@ static inline void *rwnx_msg_zalloc(lmac_msg_id_t const id,
     struct lmac_msg *msg;
     gfp_t flags;
 
-    //if (is_non_blocking_msg(id) && in_softirq())
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+    if (in_task())
+        flags = GFP_KERNEL;
+    else
+        flags = GFP_ATOMIC;
+#else
     flags = GFP_ATOMIC;
-    //else
-    //    flags = GFP_KERNEL;
+#endif
 
     msg = (struct lmac_msg *)kzalloc(sizeof(struct lmac_msg) + param_len,
                                      flags);
@@ -435,6 +439,11 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
     //nonblock = is_non_blocking_msg(msg->id);
     nonblock = 0;//AIDEN
     cmd = rwnx_cmd_malloc();//kzalloc(sizeof(struct rwnx_cmd), nonblock ? GFP_ATOMIC : GFP_KERNEL);
+    if (!cmd) {
+        AICWFDBG(LOGERROR, "%s: cmd allocation failed\n", __func__);
+        kfree(msg);
+        return -ENOMEM;
+    }
     cmd->result  = -EINTR;
     cmd->id      = msg->id;
     cmd->reqid   = reqid;
@@ -504,6 +513,10 @@ static int rwnx_send_msg1(struct rwnx_hw *rwnx_hw, const void *msg_params,
     //nonblock = is_non_blocking_msg(msg->id);
 	nonblock = 0;
     cmd = rwnx_cmd_malloc();//kzalloc(sizeof(struct rwnx_cmd), nonblock ? GFP_ATOMIC : GFP_KERNEL);
+    if (!cmd) {
+        AICWFDBG(LOGERROR, "%s: cmd allocation failed\n", __func__);
+        return -ENOMEM;
+    }
     cmd->result  = -EINTR;
     cmd->id      = msg->id;
     cmd->reqid   = reqid;
