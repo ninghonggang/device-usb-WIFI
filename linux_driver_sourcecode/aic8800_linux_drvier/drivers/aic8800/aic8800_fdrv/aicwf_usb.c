@@ -294,8 +294,10 @@ static void aicwf_usb_rx_complete(struct urb *urb)
                     g_rwnx_plat->wait_disconnect_cb = true;
                     if(atomic_read(&aicwf_deinit_atomic) > 0){
                         atomic_set(&aicwf_deinit_atomic, 0);
-                        down(&aicwf_deinit_sem);
-                        AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
+                        if (down_trylock(&aicwf_deinit_sem) == 0)
+                            AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
+                        else
+                            AICWFDBG(LOGINFO, "%s disconnect semaphore busy, skipping\r\n", __func__);
                     }else{
                         g_rwnx_plat->wait_disconnect_cb = false;
                     }
@@ -381,8 +383,10 @@ static void aicwf_usb_rx_complete(struct urb *urb)
 				g_rwnx_plat->wait_disconnect_cb = true;
 				if(atomic_read(&aicwf_deinit_atomic) > 0){
 					atomic_set(&aicwf_deinit_atomic, 0);
-					down(&aicwf_deinit_sem);
-					AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
+					if (down_trylock(&aicwf_deinit_sem) == 0)
+						AICWFDBG(LOGINFO, "%s need to wait for disconnect callback \r\n", __func__);
+					else
+						AICWFDBG(LOGINFO, "%s disconnect semaphore busy, skipping\r\n", __func__);
 				}else{
 					g_rwnx_plat->wait_disconnect_cb = false;
 				}
@@ -900,6 +904,7 @@ int aicwf_usb_send(struct aicwf_tx_priv *tx_priv)
         if (pkt == NULL) {
             AICWFDBG(LOGERROR, "txq no pkt\n");
             spin_unlock_bh(&usbdev->tx_priv->txqlock);
+            spin_unlock_bh(&usbdev->tx_priv->txdlock);
             ret = -1;
             return ret;
         }
@@ -1546,6 +1551,8 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
         if (!buf) {
             AICWFDBG(LOGERROR, "%s tx cfm buf kmalloc fail\r\n", __func__);
             ret = -ENOMEM;
+            aicwf_usb_tx_queue(usb_dev, &usb_dev->tx_free_list, usb_buf,
+                    &usb_dev->tx_free_count, &usb_dev->tx_free_lock);
             goto flow_ctrl;
         }
         index += sizeof(usb_header);
@@ -1618,6 +1625,8 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
 	if (!usb_buf->usb_align_data) {
 		AICWFDBG(LOGERROR, "%s usb_align_data kmalloc fail\r\n", __func__);
 		ret = -ENOMEM;
+		aicwf_usb_tx_queue(usb_dev, &usb_dev->tx_free_list, usb_buf,
+				&usb_dev->tx_free_count, &usb_dev->tx_free_lock);
 		goto flow_ctrl;
 	}
 

@@ -182,16 +182,16 @@ struct rwnx_cmd *rwnx_cmd_malloc(void){
 		}
 	}
 
-	if(cmd_array_index >= RWNX_CMD_HIGH_WATER_SIZE){
-		AICWFDBG(LOGERROR, "%s cmd(%d) was pending...\r\n", __func__, cmd_array_index);
-		mdelay(100);
-	}
-
 	if(!cmd){
 		AICWFDBG(LOGERROR, "%s array is empty...\r\n", __func__);
 	}
 
 	spin_unlock_irqrestore(&cmd_array_lock, flags);
+
+	if(cmd_array_index >= RWNX_CMD_HIGH_WATER_SIZE){
+		AICWFDBG(LOGERROR, "%s cmd(%d) was pending...\r\n", __func__, cmd_array_index);
+		msleep(100);
+	}
 
 	return cmd;
 }
