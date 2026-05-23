@@ -1360,6 +1360,10 @@ static int aicwf_usb_alloc_tx_urb(struct aic_usb_dev *usb_dev)
         }
         #ifdef CONFIG_USB_TX_AGGR
         usb_buf->skb = dev_alloc_skb(MAX_USB_AGGR_TXPKT_LEN);
+        if (!usb_buf->skb) {
+            usb_err("could not allocate tx aggr skb\n");
+            goto err;
+        }
         #endif
         #if defined CONFIG_USB_NO_TRANS_DMA_MAP
         // alloc dma buf
@@ -2273,7 +2277,7 @@ static void aicwf_usb_disconnect(struct usb_interface *intf)
             (struct aic_usb_dev *) usb_get_intfdata(intf);
         AICWFDBG(LOGINFO, "%s Enter\r\n", __func__);
 
-	if(g_rwnx_plat->wait_disconnect_cb == false){
+	if(g_rwnx_plat && g_rwnx_plat->wait_disconnect_cb == false){
 		atomic_set(&aicwf_deinit_atomic, 0);
 		down(&aicwf_deinit_sem);
 	}
@@ -2353,9 +2357,11 @@ static int aicwf_usb_resume(struct usb_interface *intf)
 //	spin_unlock_irqrestore(&irq_lock, irqflags);
 	atomic_dec(&irq_count);
 
-	list_for_each_entry_safe(rwnx_vif, tmp, &usb_dev->rwnx_hw->vifs, list) {
-		if (rwnx_vif->ndev)
-			netif_device_attach(rwnx_vif->ndev);
+	if (usb_dev->rwnx_hw) {
+		list_for_each_entry_safe(rwnx_vif, tmp, &usb_dev->rwnx_hw->vifs, list) {
+			if (rwnx_vif->ndev)
+				netif_device_attach(rwnx_vif->ndev);
+		}
 	}
 #endif
 
@@ -2424,7 +2430,7 @@ void aicwf_usb_exit(void)
     do{
         AICWFDBG(LOGINFO, "aicwf_deinit_atomic is busy. waiting for 500ms retry:%d \r\n",
             retry);
-        mdelay(500);
+        msleep(500);
         retry--;
         if(retry == 0){
             break;
@@ -2444,7 +2450,7 @@ void aicwf_usb_exit(void)
 
 	if(!g_rwnx_plat || !g_rwnx_plat->enabled){
 		AICWFDBG(LOGINFO, "g_rwnx_plat is not ready. waiting for 500ms\r\n");
-		mdelay(500);
+		msleep(500);
 	}
 
 #if 1

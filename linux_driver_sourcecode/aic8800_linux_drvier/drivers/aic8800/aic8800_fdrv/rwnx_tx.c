@@ -440,7 +440,8 @@ u16 rwnx_select_txq(struct rwnx_vif *rwnx_vif, struct sk_buff *skb)
     }
     
 #ifndef CONFIG_ONE_TXQ
-    BUG_ON(netdev_queue >= NX_NB_NDEV_TXQ);
+    if (WARN_ON(netdev_queue >= NX_NB_NDEV_TXQ))
+        netdev_queue = NX_NB_NDEV_TXQ - 1;
 #endif
 
     return netdev_queue;

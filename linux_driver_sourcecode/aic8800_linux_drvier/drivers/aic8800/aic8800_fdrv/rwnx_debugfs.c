@@ -1686,7 +1686,8 @@ static void idx_to_rate_cfg(int idx, union rwnx_rate_ctrl_info *r_cfg, int *ru_s
     {
         union rwnx_mcs_index *r = (union rwnx_mcs_index *)r_cfg;
 
-        BUG_ON(ru_size == NULL);
+        if (WARN_ON(ru_size == NULL))
+            return 0;
 
         idx -= (N_CCK + N_OFDM + N_HT + N_VHT + N_HE_SU);
         r_cfg->formatModTx = FORMATMOD_HE_MU;
@@ -2063,7 +2064,9 @@ static ssize_t rwnx_dbgfs_last_rx_read(struct file *file,
         nss = last_rx->ht.mcs / 8;;
         gi = last_rx->ht.short_gi;
     } else {
-        BUG_ON((mcs = legrates_lut[last_rx->leg_rate]) == -1);
+        mcs = legrates_lut[last_rx->leg_rate];
+        if (WARN_ON(mcs == -1))
+            mcs = 0;
         nss = 0;
         gi = 0;
     }

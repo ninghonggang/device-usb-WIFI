@@ -37,7 +37,7 @@ extern uint32_t gpio_num;//default select gpiob2 for fw_wakeup_host
 extern uint32_t gpio_dft_lvl;//0:defalut pull down,  1:default pull up
 u8 chip_id = 0;
 u8 chip_sub_id = 0;
-int fw_loaded = 0;
+atomic_t fw_loaded = ATOMIC_INIT(0);
 
 void aicwf_usb_tx_flowctrl(struct aic_usb_dev *usb_dev, bool state)
 {
@@ -1592,7 +1592,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 		id->bInterfaceSubClass,
 		id->bInterfaceProtocol);
 
-	if(fw_loaded == 1 && 
+	if(atomic_read(&fw_loaded) == 1 && 
         (id->idProduct == USB_DEVICE_ID_AIC_8801 || 
         id->idProduct == USB_DEVICE_ID_AIC_8800D81)){
 		return -1;
@@ -1662,12 +1662,12 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
     aic_bt_platform_init(usb_dev);
 
     if (usb->speed != USB_SPEED_HIGH) {
-        printk("Aic full speed USB device detected\n");
-        system_reboot(usb_dev);
+        printk("Aic full speed USB device detected, rejecting\n");
+        ret = -ENODEV;
         goto out_free_bus;
     }
 
-	if(fw_loaded == 0 && 
+	if(atomic_read(&fw_loaded) == 0 && 
         (usb_dev->chipid == PRODUCT_ID_AIC8801 || 
         usb_dev->chipid == PRODUCT_ID_AIC8800D81)){
 		rwnx_send_reboot(usb_dev);
@@ -1683,7 +1683,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
     }
     
     usb_dev->app_cmp = true;
-	fw_loaded = 1;
+	atomic_set(&fw_loaded, 1);
 
     return 0;
 

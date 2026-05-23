@@ -483,7 +483,8 @@ static inline bool rwnx_txq_skb_ready(struct rwnx_txq *txq)
  */
 void rwnx_txq_start(struct rwnx_txq *txq, u16 reason)
 {
-    BUG_ON(txq==NULL);
+    if (!txq)
+        return;
     if (txq->idx != TXQ_INACTIVE && (txq->status & reason))
     {
 #ifdef CREATE_TRACE_POINTS
@@ -506,7 +507,8 @@ void rwnx_txq_start(struct rwnx_txq *txq, u16 reason)
  */
 void rwnx_txq_stop(struct rwnx_txq *txq, u16 reason)
 {
-    BUG_ON(txq==NULL);
+    if (!txq)
+        return;
     if (txq->idx != TXQ_INACTIVE)
     {
 #ifdef CREATE_TRACE_POINTS

@@ -199,6 +199,14 @@ static int rwnx_plat_tl4_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
     while (remain >= 16) {
         u32 data, offset;
 
+        while (remain > 0 && (*file_data == ' ' || *file_data == '\t' ||
+               *file_data == '\n' || *file_data == '\r')) {
+            file_data++;
+            remain--;
+        }
+        if (remain < 16)
+            break;
+
         if (sscanf(file_data, "%c:%08X %04X", &typ0, &addr0, &dat0) != 3)
             break;
         if ((addr0 & 0x01) != 0) {
@@ -1282,7 +1290,11 @@ static int rwnx_plat_patch_load(struct rwnx_hw *rwnx_hw)
     if(rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DC ||
         rwnx_hw->usbdev->chipid == PRODUCT_ID_AIC8800DW){
 #ifndef ANDROID_PLATFORM
-        sprintf(aic_fw_path, "%s/%s", aic_fw_path, "aic8800DC");
+        {
+            char path_buf[256];
+            snprintf(path_buf, sizeof(path_buf), "%s/%s", aic_fw_path, "aic8800DC");
+            strscpy(aic_fw_path, path_buf, sizeof(aic_fw_path));
+        }
 #endif
         AICWFDBG(LOGINFO, "testmode=%d\n", testmode);
         if (chip_sub_id == 0) {

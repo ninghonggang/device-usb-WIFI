@@ -1453,7 +1453,7 @@ static int rwnx_close(struct net_device *dev)
 #endif
         rwnx_hw->scan_request = NULL;
 		ret = rwnx_send_scanu_cancel_req(rwnx_hw, NULL);
-		mdelay(35);//make sure firmware take affect
+		msleep(35);//make sure firmware take affect
 		if (ret) {
 			AICWFDBG(LOGERROR, "scanu_cancel fail\n");
 			return ret;

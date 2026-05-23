@@ -13,7 +13,8 @@ struct prealloc_txq prealloc_txq;
 void *aicwf_prealloc_txq_alloc(size_t size)
 {
 
-    BUG_ON(size > MAX_TXQ_SIZE);
+    if (WARN_ON(size > MAX_TXQ_SIZE))
+        return NULL;
 
     //check prealloc_txq.size
     if((int)prealloc_txq.size != (int)size)
