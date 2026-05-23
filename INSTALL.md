@@ -264,5 +264,6 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
 | `dd2603c` | **Batch 12b**：load_fw probe `GFP_ATOMIC` → `GFP_KERNEL`；`aicwf_tcp_ack.c` NULL deref fix |
 | `dcda01d` | **Batch 12c**：修复 `request_firmware()` 路径中未检查的 `vmalloc()`（OOM 崩溃） |
+| `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁修复、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 | `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |

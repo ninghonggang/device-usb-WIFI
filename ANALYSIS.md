@@ -502,6 +502,9 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 44 | load_fw probe `GFP_ATOMIC` | `load_fw/aicwf_usb.c` | `GFP_KERNEL` |
 | 45 | `aicwf_tcp_ack.c` NULL deref | `aicwf_tcp_ack.c` | `kzalloc` 失败后返回 `NULL` |
 | 46 | `request_firmware()` 路径 `vmalloc` 未检查 | `rwnx_platform.c`, `aicbluetooth.c` | `vmalloc` 失败后释放 firmware 并返回 `-ENOMEM` |
+| 47 | `rwnx_build_bcn()` 不一致状态 | `rwnx_main.c` | tail kmalloc 失败时释放已更新的 head |
+| 48 | `cfg80211_disconnected` 持锁调用 | `rwnx_main.c` | 调用前释放 `cb_lock`，返回后重新获取 |
+| 49 | `scanning`/`p2p_working` 竞争 | `rwnx_main.c`, `rwnx_msg_tx.c` | `READ_ONCE()` / `WRITE_ONCE()` |
 
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
@@ -532,5 +535,8 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `2bb0b40` | **Batch 11**：`in_interrupt()` 弃用修复、`msleep` 阻塞、GFP_ATOMIC 误用修复 |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 | `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |
+| `dd2603c` | **Batch 12b**：load_fw probe `GFP_ATOMIC` → `GFP_KERNEL`；`aicwf_tcp_ack.c` NULL deref |
+| `dcda01d` | **Batch 12c**：`request_firmware()` 路径未检查 `vmalloc()`（OOM 崩溃） |
+| `bb0e401` | **Batch 13**：`rwnx_build_bcn()` 不一致状态、`cfg80211_disconnected` 持锁、`scanning`/`p2p_working` `READ_ONCE`/`WRITE_ONCE` |
 
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

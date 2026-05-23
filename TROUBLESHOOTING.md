@@ -199,6 +199,9 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | load_fw probe GFP_ATOMIC | `usb_alloc_urb` 在 probe 中使用 `GFP_KERNEL` | `dd2603c` |
 | TCP ACK NULL deref | `kzalloc` 失败后 `memset(NULL)` 崩溃 | `dd2603c` |
 | 固件加载 vmalloc 未检查 | `request_firmware()` 路径 `vmalloc` 失败后 `memset(NULL)` OOM 崩溃 | `dcda01d` |
+| beacon 分配不一致 | `rwnx_build_bcn()` tail 失败时 head 泄露 + tail 悬空指针 | `bb0e401` |
+| cfg80211 持锁调用 | `cfg80211_disconnected()` 在 `cb_lock` spinlock 内调用 | `bb0e401` |
+| scan/P2P 状态竞争 | `scanning`/`p2p_working` 全局变量无同步 | `bb0e401` |
 
 ---
 
