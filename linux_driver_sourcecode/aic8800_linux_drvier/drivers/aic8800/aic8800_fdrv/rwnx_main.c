@@ -2526,7 +2526,7 @@ int handle_private_cmd(struct net_device *net, char *command, u32 cmd_len)
 	        setcob_cal.dis_xtal = command_strtoul(argv[1], NULL, 10);
 	    }
 	    rwnx_send_rftest_req(p_rwnx_hw, SET_COB_CAL, sizeof(cmd_rf_setcobcal_t), (u8_l *)&setcob_cal, NULL);
-            msleep(2000);
+            msleep_interruptible(2000);
             rwnx_send_rftest_req(p_rwnx_hw, GET_COB_CAL_RES, 0, NULL, &cfm);
             state = (cfm.rftest_result[0] >> 16) & 0x000000ff;
             if (!state){
@@ -9822,13 +9822,11 @@ static void __exit rwnx_mod_exit(void)
 
 module_init(rwnx_mod_init);
 module_exit(rwnx_mod_exit);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0)
-MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
-#endif
 MODULE_FIRMWARE(RWNX_CONFIG_FW_NAME);
 
 MODULE_DESCRIPTION(RW_DRV_DESCRIPTION);
 MODULE_VERSION(RWNX_VERS_MOD);
 MODULE_AUTHOR(RW_DRV_COPYRIGHT " " RW_DRV_AUTHOR);
 MODULE_LICENSE("GPL");
+MODULE_SOFTDEP("pre: aic_load_fw");
 

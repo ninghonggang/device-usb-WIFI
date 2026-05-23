@@ -356,7 +356,7 @@ int usb_busrx_thread(void *data)
     struct aicwf_rx_priv *rx_priv = (struct aicwf_rx_priv *)data;
     struct aicwf_bus *bus_if = rx_priv->usbdev->bus_if;
 
-    allow_signal(SIGTERM);
+
     while (1) {
         #if 0
 		if(kthread_should_stop()) {
@@ -585,6 +585,8 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
         usb_buf->cfm = true;
     else
         usb_buf->cfm = false;
+    buf = skb->data;
+    buf_len = skb->len;
     usb_fill_bulk_urb(usb_buf->urb, usb_dev->udev, usb_dev->bulk_out_pipe,
                 buf, buf_len, aicwf_usb_tx_complete, usb_buf);
     #if defined CONFIG_USB_NO_TRANS_DMA_MAP

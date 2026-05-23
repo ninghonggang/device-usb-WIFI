@@ -319,7 +319,7 @@ void aicwf_rx_deinit(struct aicwf_rx_priv* rx_priv)
 
     if (rx_priv->usbdev->bus_if->busrx_thread) {
         complete_all(&rx_priv->usbdev->bus_if->busrx_trgg);
-        send_sig(SIGTERM, rx_priv->usbdev->bus_if->busrx_thread, 1);
+        
         kthread_stop(rx_priv->usbdev->bus_if->busrx_thread);
         rx_priv->usbdev->bus_if->busrx_thread = NULL;
     }

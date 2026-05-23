@@ -1767,7 +1767,7 @@ static void aicwf_usb_bus_stop(struct device *dev)
             up(&aicwf_deinit_sem);
     }
     aicwf_usb_state_change(usb_dev, USB_DOWN_ST);
-    //aicwf_usb_cancel_all_urbs(usb_dev);//AIDEN
+    aicwf_usb_cancel_all_urbs(usb_dev);
 }
 
 static void aicwf_usb_deinit(struct aic_usb_dev *usbdev)
@@ -1775,6 +1775,7 @@ static void aicwf_usb_deinit(struct aic_usb_dev *usbdev)
     cancel_work_sync(&usbdev->rx_urb_work);
     aicwf_usb_free_urb(&usbdev->rx_free_list, &usbdev->rx_free_lock);
     aicwf_usb_free_urb(&usbdev->tx_free_list, &usbdev->tx_free_lock);
+    aicwf_usb_free_urb(&usbdev->tx_post_list, &usbdev->tx_post_lock);
 #ifdef CONFIG_USB_MSG_IN_EP
 	if(usbdev->chipid != PRODUCT_ID_AIC8801 &&
         usbdev->chipid != PRODUCT_ID_AIC8800D81){
@@ -2083,7 +2084,7 @@ static int rwnx_register_hostwake_irq(struct device *dev)
 
 	ret = request_irq(hostwake_irq_num,
 				rwnx_irq_handler, IRQF_TRIGGER_RISING | IRQF_NO_SUSPEND,
-				"rwnx_irq_handler", NULL);
+				"rwnx_irq_handler", dev);
 
 	enable_irq_wake(hostwake_irq_num);
 
