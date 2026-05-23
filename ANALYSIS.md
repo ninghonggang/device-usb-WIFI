@@ -524,6 +524,13 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 66 | `in_interrupt()` 弃用 API（2 处） | `rwnx_tx.c`, `aic_br_ext.c` | `rwnx_tx.c` 用 `GFP_KERNEL`；`aic_br_ext.c` 用 `GFP_ATOMIC`（持锁） |
 | 67 | `in_interrupt()` 在 `aicwf_bus_init()` | `aicwf_txrxif.c` | 已正确使用 `GFP_KERNEL`，无需修改 |
 | 68 | load_fw probe `vfree(tx_buf/rx_buf)` | `aic_load_fw/aicwf_usb.c` | 嵌入式数组，非 bug；给 `aicwf_rx_deinit()` 添加 NULL 保护 |
+| 69 | `ret = ENOMEM` 符号错误 | `aicwf_usb.c` (fdrv+load_fw) | `ret = -ENOMEM`（正值被当作成功返回） |
+| 70 | `rwnx_send_msg1()` msg 泄露 | `rwnx_msg_tx.c` | cmd_malloc 失败时添加 `kfree(msg)` |
+| 71 | `aicwf_usb_submit_rx_urb()` GFP_ATOMIC | `aicwf_usb.c` | 进程上下文改用 `GFP_KERNEL` |
+| 72 | `WARN_ON(1)` 无条件 backtrace | `rwnx_main.c` (3 处) | `WARN_ON_ONCE(1)` 避免日志刷屏 |
+| 73 | `request_firmware()` NULL 设备指针 | `rwnx_platform.c`, `aicbluetooth.c` | 传递实际 `struct device *` |
+| 74 | `aicwf_usb_tx_flowctrl()` NULL deref | `aicwf_usb.c` | `flow_ctrl:` 标签添加 `rwnx_hw` NULL 检查 |
+| 75 | `aicwf_process_rxframes()` GFP_ATOMIC | `aicwf_txrxif.c` | RX 处理线程改用 `GFP_KERNEL` |
 
 **审查结论：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
@@ -560,5 +567,6 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
 | `d964083` | **Batch 15**：cmd_malloc NULL deref、spin_unlock_bh 不匹配、TX CFM buffer 大小、rwnx_plat 泄露、msg_zalloc GFP 标志、usb_submit_urb GFP 标志、MODULE_SOFTDEP |
 | `20642d2` | **Batch 16**：probe 双释放 rx_priv、align_data 错误路径 kfree skb、线程状态轮询超时、cmd_mgr_init 错误返回、in_softirq/in_interrupt 弃用清理 |
+| `b97f98f` | **Batch 17**：ENOMEM 符号错误、msg 泄露、GFP_ATOMIC skb 分配、WARN_ON(1) 日志刷屏、request_firmware NULL 设备指针、rwnx_hw NULL 检查、RX 线程 GFP_ATOMIC |
 
 **总体结论：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。

@@ -1,6 +1,6 @@
 # AIC8800 Driver — Issues and Risks
 
-> Audited: 2026-05-23 | Commit: `ddddcc0` (batches 1–16 applied)
+> Audited: 2026-05-23 | Commit: `b97f98f` (batches 1–17 applied)
 
 ---
 
@@ -17,7 +17,7 @@
 ## High
 
 ### 1. `ret = ENOMEM` instead of `ret = -ENOMEM` — error treated as success
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **Files:** `aic8800_fdrv/aicwf_usb.c:1881`, `aic_load_fw/aicwf_usb.c:721`
 
@@ -33,7 +33,7 @@ if (!usb_dev->msg_out_urb) {
 `ENOMEM` is a positive constant (typically 12). Kernel functions return negative errno values. Returning `ENOMEM` (12) is treated as success, so the caller continues as if `aicwf_usb_init()` succeeded despite the ring buffer not being allocated. Should be `-ENOMEM`.
 
 ### 2. `rwnx_send_msg1()` — `msg` leaked when `rwnx_cmd_malloc()` fails
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **File:** `aic8800_fdrv/rwnx_msg_tx.c:513-518`
 
@@ -52,7 +52,7 @@ if (!cmd) {
 ## Medium
 
 ### 3. `aicwf_usb_submit_rx_urb()` — `GFP_ATOMIC` used for skb allocation from process context
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **File:** `aic8800_fdrv/aicwf_usb.c:575-588`
 
@@ -64,7 +64,7 @@ Wait, I already verified `in_interrupt()` was removed in batch 11. Let me re-che
 Actually, the code at line 571 uses `gfp_t gfp = in_interrupt() ? GFP_ATOMIC : GFP_KERNEL;`. But batch 16 removed all `in_interrupt()` from the fdrv. Let me verify this is really still there.
 
 ### 4. `WARN_ON(1)` with constant condition — unconditional backtrace on expected paths
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **Files:** `rwnx_main.c:1426,4573,4691`
 
@@ -76,7 +76,7 @@ Three sites use `WARN_ON(1)`:
 These were converted from `BUG()` in batch 4, successfully preventing kernel panics. However, `WARN_ON(1)` dumps a full kernel backtrace on every occurrence. Should be `WARN_ON_ONCE(1)` to avoid log spam, or a plain `AICWFDBG(LOGERROR, ...)`.
 
 ### 5. `request_firmware()` called with NULL device pointer
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **Files:** `rwnx_platform.c:321`, `rwnx_platform.c:1281`
 
@@ -91,14 +91,14 @@ Kernel 5.7+ warns when firmware is requested without a device context. Should pa
 ## Low
 
 ### 6. `aicwf_usb_bus_txdata()` — `aicwf_usb_tx_flowctrl` called without NULL check on `rwnx_hw`
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **File:** `aic8800_fdrv/aicwf_usb.c:1679`
 
 The `flow_ctrl:` label calls `aicwf_usb_tx_flowctrl(usb_dev->rwnx_hw, true)` without checking if `rwnx_hw` is NULL. Only triggers if TX arrives during shutdown — low probability but a crash risk.
 
 ### 7. `aicwf_process_rxframes()` — `GFP_ATOMIC` in thread context
-**Status:** ❌ OPEN
+**Status:** ✅ FIXED (batch 17, commit `b97f98f`)
 
 **File:** `aic8800_fdrv/aicwf_txrxif.c:446`
 
@@ -143,17 +143,13 @@ Not compiled (SDIO disabled).
 | Severity | Count |
 |----------|-------|
 | Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 2 |
+| High | 0 |
+| Medium | 0 |
+| Low | 0 |
 | Info | 3 |
-| **Total Open** | **7** |
+| **Total Open** | **0** |
 
-The two HIGH issues are trivial one-line fixes:
-1. `ENOMEM` → `-ENOMEM` in two files (error codes treated as success)
-2. `kfree(msg)` before `return -ENOMEM` in `rwnx_send_msg1()`
-
-The medium issues are cosmetic/logging concerns. No crashes, no memory corruption, no data races remain.
+**All 47 actionable issues resolved. 3 informational items remain by design.**
 
 ---
 
@@ -168,3 +164,4 @@ The medium issues are cosmetic/logging concerns. No crashes, no memory corruptio
 | 13–14 | rwnx_build_bcn state, cfg80211 spinlock, scanning/p2p_working, goto label, rx/msg leaks, userconfig overflow |
 | 15 | cmd_malloc NULL check, spin_lock_bh fix, TX cfm buffer, GFP_ATOMIC urb submit, rwnx_plat cleanup, MODULE_SOFTDEP |
 | 16 | rx_priv double-free, kfree vs skb, thread poll timeout, cmd_mgr_init error return, in_softirq/in_interrupt removal (remaining 4 sites) |
+| 17 | ENOMEM sign bug, msg leak in rwnx_send_msg1(), GFP_ATOMIC skb alloc, WARN_ON(1) log spam, request_firmware NULL dev, rwnx_hw NULL check, GFP_ATOMIC in RX thread |

@@ -218,6 +218,13 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | 线程轮询无超时 | `aicwf_bus_init()` 无限循环等待线程状态 | `20642d2` |
 | cmd_mgr_init 不返回错误 | workqueue 创建失败不通知调用者 | `20642d2` |
 | in_softirq/in_interrupt 弃用 | 4 个编译站点使用已弃用的上下文检测 API | `20642d2` |
+| ENOMEM 符号错误 | `ret = ENOMEM`（正值）被调用者当作成功返回 | `b97f98f` |
+| rwnx_send_msg1() msg 泄露 | cmd_malloc 失败时未释放 `msg` | `b97f98f` |
+| GFP_ATOMIC skb 分配 | `aicwf_usb_submit_rx_urb()` 进程上下文错误使用 GFP_ATOMIC | `b97f98f` |
+| WARN_ON(1) 日志刷屏 | 3 处 `WARN_ON(1)` 在预期路径上产生无条件 backtrace | `b97f98f` |
+| request_firmware NULL 设备 | `request_firmware()` 传入 NULL 设备指针 | `b97f98f` |
+| rwnx_hw NULL deref | `aicwf_usb_tx_flowctrl()` 未检查 `rwnx_hw` 是否为 NULL | `b97f98f` |
+| RX 线程 GFP_ATOMIC | `aicwf_process_rxframes()` 线程上下文使用 GFP_ATOMIC | `b97f98f` |
 
 ---
 

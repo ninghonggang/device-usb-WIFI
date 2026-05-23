@@ -268,5 +268,6 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `80f2a46` | **Batch 14**：chipmatch goto NULL deref、RX/MSG RX buffer 泄露、`align_data` 内存泄露、userconfig parser 栈溢出 |
 | `d964083` | **Batch 15**：cmd_malloc NULL deref、spin_unlock_bh 不匹配、TX CFM buffer 大小、rwnx_plat 泄露、msg_zalloc GFP 标志、usb_submit_urb GFP 标志、MODULE_SOFTDEP |
 | `20642d2` | **Batch 16**：probe 双释放 rx_priv、align_data kfree skb、线程轮询超时、cmd_mgr_init 错误返回、in_softirq/in_interrupt 弃用清理 |
+| `b97f98f` | **Batch 17**：ENOMEM 符号错误、msg 泄露、GFP_ATOMIC skb 分配、WARN_ON(1) 日志刷屏、request_firmware NULL 设备指针、rwnx_hw NULL 检查、RX 线程 GFP_ATOMIC |
 | `3075d41` | **Batch 12a**：剩余 debug print 清理 |
 | `a6b68b4` | **Batch 12**：更新 ISSUES.md、ANALYSIS.md、INSTALL.md、TROUBLESHOOTING.md |
