@@ -489,6 +489,8 @@ static void aicwf_usb_msg_rx_complete(struct urb *urb)
             spin_unlock_irqrestore(&rx_priv->msg_rxqlock, flags);
             usb_err("rx_priv->rxq is over flow!!!\n");
             aicwf_dev_skb_free(skb);
+            aicwf_usb_msg_rx_buf_put(usb_dev, usb_buf);
+            schedule_work(&usb_dev->msg_rx_urb_work);
             return;
         }
         spin_unlock_irqrestore(&rx_priv->msg_rxqlock, flags);
@@ -1627,6 +1629,10 @@ static int aicwf_usb_bus_txdata(struct device *dev, struct sk_buff *skb)
 	if (!usb_buf->usb_align_data) {
 		AICWFDBG(LOGERROR, "%s usb_align_data kmalloc fail\r\n", __func__);
 		ret = -ENOMEM;
+		if (usb_buf->skb) {
+			kfree((void *)usb_buf->skb);
+			usb_buf->skb = NULL;
+		}
 		aicwf_usb_tx_queue(usb_dev, &usb_dev->tx_free_list, usb_buf,
 				&usb_dev->tx_free_count, &usb_dev->tx_free_lock);
 		goto flow_ctrl;
@@ -2202,7 +2208,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 	if (ret < 0) {
         AICWFDBG(LOGERROR, "%s pid:0x%04X vid:0x%04X unsupport\n", 
 			__func__, id->idVendor, id->idProduct);
-        goto out_free_bus;
+        goto out_free;
     }
 
     ret = aicwf_parse_usb(usb_dev, intf);
