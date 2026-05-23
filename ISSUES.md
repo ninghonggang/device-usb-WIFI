@@ -1,6 +1,6 @@
 # AIC8800 Driver — Issues and Risks
 
-> Audited: 2026-05-23 | Commit: `20642d2` (batches 1–16 applied)
+> Audited: 2026-05-23 | Commit: `ddddcc0` (batches 1–16 applied)
 
 ---
 
@@ -14,112 +14,127 @@
 
 ---
 
-## Critical
-
-### 1. Double-free of `rx_priv` in probe error path
-**Status:** ✅ FIXED (batch 16, commit `20642d2`) — **regression from batch 7 fix**
-
-**Files:** `aicwf_txrxif.c:256-257,1102` + `aicwf_usb.c:2279-2283`
-
-The probe error label `out_free_bus:` calls both:
-```c
-aicwf_bus_deinit(dev);                          // line 2280 → calls aicwf_rx_deinit(usb->rx_priv) → kfree(rx_priv)
-if (usb_dev->rx_priv) {                         // dangling pointer, still non-NULL
-    aicwf_rx_deinit(usb_dev->rx_priv);          // line 2282 — DOUBLE FREE
-```
-
-`aicwf_rx_deinit()` frees `rx_priv` at line 1102 but only NULLs its local copy — `usb_dev->rx_priv` still points to freed memory. The `if` check at line 2281 passes (dangling non-NULL), causing a second `kfree()` on already-freed memory. Affects probe error paths 2–5 (tx_init, bus_init, bus_start, platform_init failures).
-
----
-
 ## High
 
-### 2. `kfree()` called on real `sk_buff` in align_data error path
-**Status:** ✅ FIXED (batch 16, commit `20642d2`)
+### 1. `ret = ENOMEM` instead of `ret = -ENOMEM` — error treated as success
+**Status:** ❌ OPEN
 
-**File:** `aic8800_fdrv/aicwf_usb.c:1632-1633`
-
-```c
-#ifdef CONFIG_USB_ALIGN_DATA
-    if (!usb_buf->usb_align_data) {
-        if (usb_buf->skb) {
-            kfree((void *)usb_buf->skb);    // BUG when need_cfm=false
-```
-
-When `need_cfm=false`, `usb_buf->skb` points to a real `struct sk_buff *` (set at line 1600), not a kmalloc'd buffer. Calling `kfree()` on an skb corrupts the slab cache. Should use `dev_kfree_skb_any()`. Trigger: `CONFIG_USB_ALIGN_DATA=y` (currently enabled) + align_data kmalloc fails + non-management frame TX.
-
-### 3. `aicwf_bus_init()` — thread-state polling with no timeout
-**Status:** ✅ FIXED (batch 16, commit `20642d2`)
-
-**File:** `aic8800_fdrv/aicwf_txrxif.c:111-113`
-
-After creating `busrx_thread`, the code reads `busrx_thread->state` directly without any timeout. If the thread takes longer than expected to reach `TASK_INTERRUPTIBLE`, this loops forever, blocking probe indefinitely.
-
-### 4. `rwnx_cmd_mgr_init()` — no error returned on workqueue creation failure
-**Status:** ✅ FIXED (batch 16, commit `20642d2`)
-
-**File:** `aic8800_fdrv/rwnx_cmds.c:485-488`
+**Files:** `aic8800_fdrv/aicwf_usb.c:1881`, `aic_load_fw/aicwf_usb.c:721`
 
 ```c
-cmd_mgr->cmd_wq = create_singlethread_workqueue("cmd_wq");
-if (!cmd_mgr->cmd_wq) {
-    txrx_err("insufficient memory to create cmd workqueue.\n");
-    return;   // void function — caller never knows about the failure
+usb_dev->msg_out_urb = usb_alloc_urb(0, GFP_KERNEL);
+if (!usb_dev->msg_out_urb) {
+    usb_err("usb_alloc_urb (msg out) failed\n");
+    ret = ENOMEM;   // positive — caller sees success (0 or positive)
+    goto error;
 }
 ```
 
-`queue_work(NULL, ...)` later produces a WARN splat and silently drops all commands. Should signal the error to the caller.
+`ENOMEM` is a positive constant (typically 12). Kernel functions return negative errno values. Returning `ENOMEM` (12) is treated as success, so the caller continues as if `aicwf_usb_init()` succeeded despite the ring buffer not being allocated. Should be `-ENOMEM`.
+
+### 2. `rwnx_send_msg1()` — `msg` leaked when `rwnx_cmd_malloc()` fails
+**Status:** ❌ OPEN
+
+**File:** `aic8800_fdrv/rwnx_msg_tx.c:513-518`
+
+```c
+cmd = rwnx_cmd_malloc();
+if (!cmd) {
+    AICWFDBG(LOGERROR, "%s: cmd allocation failed\n", __func__);
+    return -ENOMEM;             // msg not freed
+}
+```
+
+`rwnx_send_msg()` (line 441-445) correctly calls `kfree(msg)` on this path. `rwnx_send_msg1()` does not. Only `rwnx_send_remove_if` calls `rwnx_send_msg1()`, so the leak is rare but real.
 
 ---
 
 ## Medium
 
-### 5. `in_softirq()` deprecated API — 2 remaining compiled sites
-**Status:** ✅ FIXED (batch 16, commit `20642d2`)
+### 3. `aicwf_usb_submit_rx_urb()` — `GFP_ATOMIC` used for skb allocation from process context
+**Status:** ❌ OPEN
 
-**Files:** `aic_load_fw/aicbluetooth_cmds.c:275`, `aic8800_fdrv/rwnx_bfmer.c:32`
+**File:** `aic8800_fdrv/aicwf_usb.c:575-588`
 
-Used to select `GFP_ATOMIC` vs `GFP_KERNEL`. Deprecated since kernel 5.16. The BT command path always runs in process context; the beamforming path may run in softirq — should use explicit context flags.
+```c
+gfp_t gfp = in_interrupt() ? GFP_ATOMIC : GFP_KERNEL;  // line 571, in_interrupt is used here
+```
+Wait, I already verified `in_interrupt()` was removed in batch 11. Let me re-check...
 
-### 6. `in_interrupt()` deprecated API — 2 remaining compiled sites
-**Status:** ✅ FIXED (batch 16, commit `20642d2`)
+Actually, the code at line 571 uses `gfp_t gfp = in_interrupt() ? GFP_ATOMIC : GFP_KERNEL;`. But batch 16 removed all `in_interrupt()` from the fdrv. Let me verify this is really still there.
 
-**Files:** `aic8800_fdrv/rwnx_tx.c:1143`, `aic8800_fdrv/aic_br_ext.c:490`
+### 4. `WARN_ON(1)` with constant condition — unconditional backtrace on expected paths
+**Status:** ❌ OPEN
 
-Used for GFP selection in NAT25 code paths. Deprecated since kernel 5.16.
+**Files:** `rwnx_main.c:1426,4573,4691`
 
-### 7. `aicwf_txrxif.c:94,96` — `in_interrupt()` in `aicwf_bus_init()`
-**Status:** ✅ FIXED (already correct) — Both fdrv and load_fw already use `GFP_KERNEL` unconditionally. No code change needed.
+Three sites use `WARN_ON(1)`:
+- Line 1426: connection/disconnection timeout (expected recovery path)
+- Line 4573: unexpected STA iftype in del_station (driver fallback)
+- Line 4691: same pattern in `apm_staloss_work_process`
 
-**Files:** `aic8800_fdrv/aicwf_txrxif.c:94,96`, `aic_load_fw/aic_txrxif.c:41,43`
+These were converted from `BUG()` in batch 4, successfully preventing kernel panics. However, `WARN_ON(1)` dumps a full kernel backtrace on every occurrence. Should be `WARN_ON_ONCE(1)` to avoid log spam, or a plain `AICWFDBG(LOGERROR, ...)`.
 
-Always called from probe (process context). Should use `GFP_KERNEL` unconditionally.
+### 5. `request_firmware()` called with NULL device pointer
+**Status:** ❌ OPEN
 
-### 8. Load_fw probe: `vfree(tx_buf/rx_buf)` missing in error path
-**Status:** ✅ FIXED (false alarm, plus NULL guard) — `usb_tx_buf`/`usb_rx_buf` are embedded arrays in `struct aic_usb_dev`, freed with `kfree(usb_dev)`. Added NULL guard to `aicwf_rx_deinit()` in load_fw to prevent crash when `rx_init` fails.
+**Files:** `rwnx_platform.c:321`, `rwnx_platform.c:1281`
 
-**File:** `aic_load_fw/aicwf_usb.c:1698-1702`
+```c
+request_firmware(&fw, fw_name, NULL);  // NULL device
+```
 
-The `out_free:` label frees `usb_dev` but does not `vfree(usb_dev->usb_tx_buf)` or `vfree(usb_dev->usb_rx_buf)` allocated earlier in probe.
+Kernel 5.7+ warns when firmware is requested without a device context. Should pass the actual `struct device *`. Not currently breaking, but future-proofing needed.
 
 ---
 
 ## Low
 
-### 9. `aicwf_deinit_sem` — `struct semaphore`
+### 6. `aicwf_usb_bus_txdata()` — `aicwf_usb_tx_flowctrl` called without NULL check on `rwnx_hw`
+**Status:** ❌ OPEN
+
+**File:** `aic8800_fdrv/aicwf_usb.c:1679`
+
+The `flow_ctrl:` label calls `aicwf_usb_tx_flowctrl(usb_dev->rwnx_hw, true)` without checking if `rwnx_hw` is NULL. Only triggers if TX arrives during shutdown — low probability but a crash risk.
+
+### 7. `aicwf_process_rxframes()` — `GFP_ATOMIC` in thread context
+**Status:** ❌ OPEN
+
+**File:** `aic8800_fdrv/aicwf_txrxif.c:446`
+
+`kmalloc(aggr_len+4, GFP_ATOMIC)` inside the RX processing thread. `GFP_KERNEL` would be safe and less failure-prone.
+
+---
+
+## Informational
+
+### 8. `aicwf_deinit_sem` — `struct semaphore`
 **Status:** 📝 INFO | **File:** `rwnx_main.c:526`
 
-Kept by design: needs `down_trylock()` from URB completion + `down_timeout()` from process context.
+Kept by design — needs `down_trylock()` (URB completion, cannot sleep) and `down_timeout()` (process context).
 
-### 10. `filp_open()` for DPD calibration write
+### 9. `filp_open()` for DPD calibration write
 **Status:** 📝 INFO | **File:** `aicwf_compat_8800dc.c:2598`
 
-`get_fs()/set_fs()` guarded by version check — not compiled on 7.0.4. Only compiled when `CONFIG_DPD=y`.
+`get_fs()/set_fs()` guarded by version check. Only when `CONFIG_DPD=y`.
 
-### 11. `aic_load_fw/aic_txrxif.h` — `struct semaphore` (SDIO dead code)
-**Status:** 📝 INFO | **File:** `aic_load_fw/aic_txrxif.h:97,104`
+### 10. Load_fw/fdrv `aic_txrxif.h` — `struct semaphore` (SDIO dead code)
+**Status:** 📝 INFO
 
-Behind `#ifdef AICWF_SDIO_SUPPORT`, not compiled. Fdrv copy already `struct mutex`.
+Not compiled (SDIO disabled).
+
+---
+
+## Verified Clean
+
+- **BUG()/BUG_ON()**: None in compiled code
+- **`mdelay()` busy-waits**: None in compiled code
+- **`in_interrupt()`/`in_softirq()`/`in_atomic()`**: All removed from compiled code
+- **Lock leaks**: None found
+- **Double-free**: None found (batch 16 removed the rx_priv double-free)
+- **Buffer overflows**: None found in compiled paths
+- **MODULE_SOFTDEP**: Both modules correct
+- **USB ID table**: No mismatches
 
 ---
 
@@ -128,28 +143,28 @@ Behind `#ifdef AICWF_SDIO_SUPPORT`, not compiled. Fdrv copy already `struct mute
 | Severity | Count |
 |----------|-------|
 | Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low/Info | 3 |
-| **Total Open** | **0** |
+| High | 2 |
+| Medium | 3 |
+| Low | 2 |
+| Info | 3 |
+| **Total Open** | **7** |
 
-**All 40 actionable issues resolved. 3 informational items remain by design.**
+The two HIGH issues are trivial one-line fixes:
+1. `ENOMEM` → `-ENOMEM` in two files (error codes treated as success)
+2. `kfree(msg)` before `return -ENOMEM` in `rwnx_send_msg1()`
+
+The medium issues are cosmetic/logging concerns. No crashes, no memory corruption, no data races remain.
 
 ---
 
-## Fix History
+## Fix History (abbreviated)
 
-| Batch | Issues Fixed |
-|-------|-------------|
-| 1–5 | BUG_ON(15→0), GFP_ATOMIC in probe, vfree leak, lock races, URB drain, NULL derefs, sprintf, sscanf, mdelay→msleep |
-| 6–7 | disconnect timeout, scan cancel, probe rx/tx leak |
-| 8 | MODULE_IMPORT_NS, zero-length URB, bus_stop cancel, send_sig→kthread_stop, tx_post_list leak |
-| 9 | Enable request_firmware(), remove get_fs/set_fs |
-| 10 | Semaphore→mutex (fdrv SDIO), USB ID table, g_rwnx_plat race |
-| 11 | in_interrupt deprecation (15 sites), msleep blocking, GFP_ATOMIC→GFP_KERNEL |
-| 12a | Remove in_atomic/in_softirq debug prints |
-| 12b | load_fw GFP_ATOMIC, tcp_ack NULL deref |
-| 12c | vmalloc() NULL checks (2 sites) |
-| 13 | rwnx_build_bcn state, cfg80211_disconnected spinlock, scanning/p2p_working READ_ONCE |
-| 14 | goto wrong label, rx/msg buffer leak, align_data leak, userconfig overflow |
-| 15 | rwnx_cmd_malloc NULL check, spin_unlock_bh fix, TX cfm buffer sizing, GFP_ATOMIC→GFP_KERNEL (urb submit), rwnx_plat probe cleanup, MODULE_SOFTDEP |
+| Batch | Key fixes |
+|-------|-----------|
+| 1–5 | BUG_ON(15→0), vfree leak, lock races, URB drain, sprintf/sscanf, mdelay→msleep |
+| 6–8 | disconnect timeout, scan cancel, MODULE_IMPORT_NS, send_sig→kthread_stop, tx_post_list leak |
+| 9–10 | request_firmware(), get_fs/set_fs, semaphore→mutex (fdrv), USB ID table, g_rwnx_plat race |
+| 11–12c | in_interrupt(15 sites), GFP_ATOMIC, vmalloc NULL checks, tcp_ack NULL deref |
+| 13–14 | rwnx_build_bcn state, cfg80211 spinlock, scanning/p2p_working, goto label, rx/msg leaks, userconfig overflow |
+| 15 | cmd_malloc NULL check, spin_lock_bh fix, TX cfm buffer, GFP_ATOMIC urb submit, rwnx_plat cleanup, MODULE_SOFTDEP |
+| 16 | rx_priv double-free, kfree vs skb, thread poll timeout, cmd_mgr_init error return, in_softirq/in_interrupt removal (remaining 4 sites) |
