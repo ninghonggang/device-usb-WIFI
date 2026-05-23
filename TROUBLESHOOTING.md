@@ -181,6 +181,12 @@ D81 正确跳过 MSG IN EP 初始化，且需要 `aicwf_usb_rx_aggr = true` 以�
 | probe 时内存分配器损坏 | `vfree(usb_dev)` 误释放 + double-free | `a5ddce1` |
 | TX 时 NULL 指针解引用 | TX path 中 `kmalloc` 结果未检查 | `a5ddce1` |
 | RX 时 use-after-free | `rwnx_skb_align_8bytes` 在 headroom 不足时释放 skb，调用者继续访问 | `a5ddce1` |
+| `insmod` 失败 / 符号未定义 | `MODULE_IMPORT_NS(VFS_internal...)` 在标准内核上不存在 | `1a251db` |
+| load_fw 零长度 URB 导致 oops | `aicwf_usb_bus_txdata` 提交 NULL buffer | `1a251db` |
+| 模块卸载时 URB 资源泄露 | `bus_stop` 未取消 URB，`tx_post_list`/`msg_rx_free_list` 未释放 | `1a251db` |
+| 线程信号崩溃 | `send_sig(SIGTERM)` 控制内核线程，与 `kthread_stop` 冲突 | `1a251db` |
+| debugfs 写入阻塞 2 秒 | `msleep(2000)` 在 debugfs handler 中不可中断 | `1a251db` |
+| 共享 IRQ 无 dev_id | `request_irq` 传递 NULL `dev_id`，无法区分共享中断源 | `1a251db` |
 
 ---
 

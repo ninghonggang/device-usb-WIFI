@@ -253,9 +253,9 @@ KBUILD_EXTRA_SYMBOLS += $(src)/../aic_load_fw/Module.symvers
 | `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查 |
 | `2578c26` | 将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
 | `a5ddce1` | **代码审查批量修复**：GFP_KERNEL irq 修复、vfree、scan 堆溢出、UAF、栈溢出等 10 项 |
-| `e9af79d` | 修复 RX URB 丢失 bug（workqueue 重新提交 + 单点失败 continue） |
-| `e38c12a` | 添加 endpoint halt 自动恢复（`-EPIPE` → `usb_clear_halt`） |
-| `9c3a545` | 从 `aic_load_fw` 移除 TP-Link Wi-Fi PID，防止固件状态损坏 |
-| `9f8bc1e` | 为 TP-Link D80 启用 RX 聚合（`aicwf_usb_rx_aggr = true`） |
-| `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查 |
-| `2578c26` | **最终修复**：将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
+| `7f64452` | Batch 2：MSG RX URB drain、free_urb list race、NULL guard（exit/suspend/send_pkt） |
+| `37b5477` | Batch 3：BUG_ON→WARNON、system_reboot→ENODEV、fw_loaded race→atomic、mdelay→msleep |
+| `c8eca83` | Batch 4：剩余 BUG_ON→WARN_ON、USB PID handler、usb_alloc_urb GFP、SDIO/BT mdelay |
+| `a1d15a6` | Batch 5：down_trylock、spin_lock_bh leak、TX buffer leak、mdelay while holding lock |
+| `3a86c83` | Batch 6：down_timeout、rwnx_close 继续清理、rx/tx_priv probe leak、零包 TX 日志抑制 |
+| `1a251db` | **Batch 8**：MODULE_IMPORT_NS 版本守卫、零长度 URB、bus_stop 取消 URB、send_sig→kthread_stop、msleep_interruptible、request_irq dev_id、tx_post_list/msg_rx_free_list 泄露修复 |

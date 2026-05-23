@@ -462,6 +462,36 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | 9 | `print_data[100]` 栈溢出 | `rwnx_main.c` | 扩容到 256 字节 + 有界 `snprintf` |
 | 10 | `kzalloc(..., GFP_ATOMIC)` in probe | `aicwf_usb.c` (两处) | 改为 `GFP_KERNEL` |
 
+**后续批次修复**（batch 2 ~ batch 8）在此基础上又修复了以下问题：
+
+| # | 问题 | 文件 | 修复 |
+|---|------|------|------|
+| 11 | MSG RX URB 提交无限循环/泄露 | `aicwf_usb.c` | 添加 `msg_rx_inited` 标志，drain 时仅取消一次 |
+| 12 | `aicwf_usb_free_urb` list race | `aicwf_usb.c` | `list_del_init` 持锁后再 `usb_kill_urb` |
+| 13 | `exit`/`suspend`/`send_pkt` NULL 解引用 | `aicwf_usb.c` | 添加 NULL guard |
+| 14 | 剩余 `BUG_ON`/`BUG()` → `WARN_ON` | 5 个文件 | 批量替换，共 6 处 |
+| 15 | `system_reboot()` → `-ENODEV` | `aicwf_usb.c` (load_fw) | 全速设备返回 `-ENODEV` |
+| 16 | `fw_loaded` race → `atomic_t` | `aic_load_fw/aicwf_usb.c` | 原子变量替代裸 bool |
+| 17 | `sscanf("%c")` 跳过空白 | `rwnx_platform.c` | 用 `%255s` + 首字符提取替代 |
+| 18 | `mdelay`→`msleep` in exit/scan | 2 个文件 | 不可中断睡眠改为可中断 |
+| 19 | `dev_alloc_skb` NULL 检查 | `aicwf_usb.c` | 添加 NULL guard |
+| 20 | resume/disconnect NULL guard | `aicwf_usb.c` | 添加 NULL guard |
+| 21 | `down()` scheduling-while-atomic | `aicwf_usb.c` | `down_trylock()` + 定时重试 |
+| 22 | `spin_lock_bh` leak in `aicwf_usb_send` | `aicwf_usb.c` | 添加缺失的 `spin_unlock_bh` |
+| 23 | TX buffer leak on kmalloc failure | `aicwf_usb.c` | 失败路径释放已分配的 buf |
+| 24 | `mdelay(100)` while holding `cmd_array_lock` | `rwnx_cmds.c` | 释放锁后 `msleep(100)` |
+| 25 | `down()` 无限阻塞 → `down_timeout(2s)` | `aicwf_usb.c` | 避免模块卸载时无限等待 |
+| 26 | `rwnx_close()` 扫描取消后提前返回 | `rwnx_main.c` | 改为继续执行后续清理 |
+| 27 | `rx_priv`/`tx_priv` probe leak | `aicwf_usb.c` | 错误路径释放私有结构 |
+| 28 | 零包 TX `printk` 刷屏 | `aicwf_usb.c` | 降低日志频率，改用 `printk_ratelimit` |
+| 29 | `MODULE_IMPORT_NS` 版本守卫 | `rwnx_main.c`, `aic_bluetooth_main.c` | `#if 5.4–6.x` 条件编译 |
+| 30 | load_fw 零长度 URB | `load_fw/aicwf_usb.c` | `buf == NULL` 时返回 `-EIO` |
+| 31 | `bus_stop` 未取消 URB | `aic8800_fdrv/aicwf_usb.c` | 取消注释 `aicwf_usb_cancel_all_urbs()` |
+| 32 | `send_sig(SIGTERM)` | `aic_txrxif.c`, `load_fw/aicwf_usb.c` | 改用 `kthread_stop()` |
+| 33 | `msleep(2000)` 阻塞 debugfs | `rwnx_main.c` | `msleep_interruptible(2000)` |
+| 34 | `request_irq` NULL `dev_id` | `rwnx_platform.c` | 传递 `rwnx_hw` 指针 |
+| 35 | `tx_post_list`/`msg_rx_free_list` 泄露 | `aicwf_usb.c` deinit | 添加显式释放 |
+
 **审查结论**：此前提供的 issues/risk 清单中有 3 项经代码验证为**不正确**：
 - `system_reboot()` **不会**触发内核紧急重启（只是写 firmware 寄存器）
 - `rwnx_build_bcn()` 不存在 double-free（旧 head 已正确释放，新 head 正常保存）
@@ -480,5 +510,11 @@ static struct usb_device_id aicwf_usb_id_table[] = {
 | `e5a2a30` | 允许单接口 USB 设备绕过接口数量检查（DC→DW fallback + D81/DW bypass） |
 | `2578c26` | 将 TP-Link `2357:014e` 从 DW 改回 D81，解决 MSG IN EP 缺失导致的系统 hang |
 | `a5ddce1` | **代码审查批量修复**：GFP_KERNEL irq 修复、vfree、scan 堆溢出、UAF、栈溢出等 10 项 |
+| `7f64452` | **Batch 2**：MSG RX URB drain、free_urb list race、NULL guard（exit/suspend/send_pkt） |
+| `37b5477` | **Batch 3**：BUG_ON→WARN_ON、system_reboot→ENODEV、fw_loaded race→atomic、mdelay→msleep |
+| `c8eca83` | **Batch 4**：剩余 BUG_ON→WARN_ON、USB PID handler、usb_alloc_urb GFP、SDIO/BT mdelay |
+| `a1d15a6` | **Batch 5**：down_trylock、spin_lock_bh leak、TX buffer leak、mdelay while holding lock |
+| `3a86c83` | **Batch 6**：down_timeout、rwnx_close 继续清理、rx/tx_priv probe leak、零包 TX 日志抑制 |
+| `1a251db` | **Batch 8 (ISSUES.md batch 7)**：MODULE_IMPORT_NS 版本守卫、零长度 URB、bus_stop 取消 URB、send_sig→kthread_stop、msleep_interruptible、request_irq dev_id、tx_post_list/msg_rx_free_list 泄露修复 |
 
 **总体结论**：这是一个**功能完整、兼容性良好但代码量较大**的商用 FullMAC 驱动。在正确配置系统环境并应用上述补丁后，可以在 Fedora 43 / Linux 7.0 上稳定工作。
