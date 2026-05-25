@@ -137,10 +137,49 @@ The driver handles multiple silicon revisions with **different queue indexing** 
    - Initializes IPC shared memory with LMAC firmware.
 
 ### Firmware Path
+
 Default: `/lib/firmware/aic8800D80/`
+
 Installed by `install_setup.sh`:
 ```bash
 sudo ./install_setup.sh   # copies firmware + userconfig to /lib/firmware/
+```
+
+**CRITICAL — `aic_fw_path` module parameter**: The `aic_load_fw` module uses `aic_fw_path` to construct the subdirectory prefix for `request_firmware()`. If firmware is under `/lib/firmware/aic8800D80/`, you MUST pass:
+```bash
+insmod aic_load_fw.ko aic_fw_path=aic8800D80
+```
+Without this parameter, the module defaults to empty string, causing `request_firmware()` to search under `/lib/firmware/` directly — missing files in the subdirectory. The symptom is `aicbt_patch_table_alloc fail` in dmesg, and no `wlan0` interface.
+
+The path logic (in `aic_load_firmware()` at `aicbluetooth.c:202`):
+- If `aic_fw_path` starts with `/lib/firmware/`, the prefix is stripped.
+- The resolved path sent to `request_firmware()` is `$aic_fw_path/$filename`.
+- When `aic_fw_path` is empty, only the bare filename is used.
+
+### Deploy & Auto-Load on Boot
+
+```bash
+# 1. Copy .ko files to kernel module tree
+MODDIR=/lib/modules/$(uname -r)/extra
+sudo mkdir -p "$MODDIR"
+sudo cp aic_load_fw/aic_load_fw.ko "$MODDIR/"
+sudo cp aic8800_fdrv/aic8800_fdrv.ko "$MODDIR/"
+sudo depmod -a
+
+# 2. Write modprobe options (firmware path)
+sudo tee /etc/modprobe.d/aic8800.conf << 'EOF'
+options aic_load_fw aic_fw_path=aic8800D80
+EOF
+
+# 3. Write modules-load.d for auto-load
+sudo tee /etc/modules-load.d/aic8800.conf << 'EOF'
+aic_load_fw
+aic8800_fdrv
+EOF
+
+# 4. Load immediately
+sudo modprobe aic_load_fw
+sudo modprobe aic8800_fdrv
 ```
 
 ### Unload Order
@@ -267,7 +306,26 @@ The vendor doc (`docs/AIC8800_driver_doc.md`) lists fixes for common kernel-vers
 
 ---
 
-## 12. Useful Debug
+## 12. Troubleshooting
+
+### No `wlan0` after loading modules
+
+Check dmesg for the root cause:
+
+| Error | Cause | Fix |
+|-------|-------|-----|
+| `aicbt_patch_table_alloc fail` | `aic_fw_path` not set (or wrong) | Set `aic_fw_path=aic8800D80` when loading `aic_load_fw` |
+| `aic_load_firmware: request firmware = fw_patch_table...` (bare filename, no directory) | `aic_fw_path` is empty | Firmware in subdirectory needs the path prefix |
+| `aic_load_firmware: request firmware = aic8800D80/fw_patch_table...` (correct) | Path set correctly | Look for other errors |
+
+### Verify firmware path resolution
+```bash
+dmesg | grep "aic_load_firmware: request firmware"
+```
+- **Correct**: shows `aic8800D80/filename` → subdirectory prefix is working
+- **Wrong**: shows bare `filename` → `aic_fw_path` is empty/missing
+
+## 13. Useful Debug
 
 ```bash
 # Load with verbose debug
