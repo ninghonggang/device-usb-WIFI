@@ -46,6 +46,14 @@ ifeq ($(CONFIG_PLATFORM_UBUNTU), y)
 KDIR  := /lib/modules/$(shell uname -r)/build
 PWD   := $(shell pwd)
 KVER := $(shell uname -r)
+
+# 探测目标内核 cfg80211 的 set_monitor_channel 签名（6.8 HWE backport 了新签名）
+# 上游用版本号判断（HIGH_KERNEL_VERSION5=7.0.0）在 6.8 上失效，改为按头文件签名探测
+CFG80211_HDR := $(KDIR)/include/net/cfg80211.h
+ifneq ($(shell grep -A2 "int.*set_monitor_channel" $(CFG80211_HDR) 2>/dev/null | grep -c "struct net_device \*dev"),0)
+ccflags-y += -DRWNX_SET_MONITOR_CHANNEL_HAS_DEV
+endif
+
 MODDESTDIR := /lib/modules/$(KVER)/kernel/drivers/net/wireless/aic8800
 SUBARCH = $(shell uname -m | sed -e s/i.86/i386/ -e s/armv.l/arm/ -e s/aarch64/arm64/)
 ARCH ?=$(SUBARCH)

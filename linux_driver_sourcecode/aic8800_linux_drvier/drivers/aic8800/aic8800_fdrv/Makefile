@@ -1,3 +1,10 @@
+# 探测目标内核 cfg80211 的 set_monitor_channel 签名（6.8 HWE backport 新签名）
+KVER ?= $(or $(kernelver),$(shell uname -r))
+KDIR ?= /lib/modules/$(KVER)/build
+ifneq ($(shell grep -A2 "int.*set_monitor_channel" $(KDIR)/include/net/cfg80211.h 2>/dev/null | grep -c "struct net_device \*dev"),0)
+EXTRA_CFLAGS += -DRWNX_SET_MONITOR_CHANNEL_HAS_DEV
+endif
+
 EXTRA_CFLAGS += $(USER_EXTRA_CFLAGS)
 EXTRA_CFLAGS += -Wno-implicit-fallthrough
 EXTRA_CFLAGS += -Wno-attribute-warning
